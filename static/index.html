@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="csrf-token" content="__WORKBENCH_CSRF__">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>亚马逊选品工作台 · v3.1</title>
+<title>亚马逊选品工作台</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23365df6' d='M16 1l14 8v15l-14 7L2 24V9z'/%3E%3Cpath stroke='white' fill='none' stroke-width='2' d='M4 10l12 6 12-6M16 16v13'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -40,10 +40,18 @@
       <button class="nav" data-page="history" data-tip="查询历史" title="查询历史"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5M12 7v5l3 2"/></svg><span class="nav-label">查询历史</span></button>
       <button class="nav" data-page="settings" data-tip="设置" title="设置"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg><span class="nav-label">设置</span></button>
     </nav>
-    <div class="side-note"><i data-icon="shield"></i><div><b>选品工作台 · 3.1</b><small>双源本地工作台</small></div></div>
+    <div class="side-note"><i data-icon="shield"></i><div><b>选品工作台 · <span id="side-version"></span></b><small>双源本地工作台</small></div></div>
   </aside>
 
   <main>
+    <button class="release-banner" id="release-banner" hidden></button>
+    <dialog id="release-dialog" aria-labelledby="release-title">
+      <h2 id="release-title"></h2><pre class="answer" id="release-notes"></pre>
+      <p class="hint">请先保存工作。更新会退出工作台并重启，若未能正常启动将恢复旧版。</p>
+      <div class="actions"><button class="primary" id="install-release">立即更新</button>
+      <button id="manual-release">打开 GitHub 手动下载</button><button id="ignore-release">忽略此版本</button>
+      <button id="close-release">稍后再说</button></div><p id="install-status" role="status"></p>
+    </dialog>
     <header class="topbar">
       <div class="page-heading">
         <button id="nav-toggle" class="icon-btn" aria-label="切换侧栏" title="切换侧栏" aria-controls="main-nav"><i data-icon="panel"></i></button>
@@ -81,7 +89,7 @@
           <details class="advanced" id="f-advanced">
             <summary>高级筛选</summary>
             <div class="grid">
-              <label class="wide">类目名称<span class="input-action"><input id="f-cat-q" placeholder="如 Baby Products"><button id="btn-cat-search" type="button">搜类目</button></span></label>
+              <label class="wide">类目名称<span class="input-action"><input id="f-cat-q" maxlength="100" placeholder="中文或英文搜索 · 如 母婴"><button id="btn-cat-search" type="button">在线搜类目</button></span></label>
               <label>上架天数上限<input id="f-days" type="number" min="0" placeholder="不限"></label>
               <label>流量结构<select id="f-traffic"><option value="">不限</option><option value="organic">自然流量为主</option><option value="ads">广告流量为主</option></select></label>
               <label>尺寸限制<select id="f-size-tier">
@@ -92,7 +100,7 @@
               <label class="wide">排除品牌<input id="exclude-brands" placeholder="多个品牌用逗号分隔"></label>
               <label class="wide">排除 ASIN<input id="exclude-asins" placeholder="多个 ASIN 用逗号分隔"></label>
             </div>
-            <div id="chosen-cat"></div><div id="cat-options" class="cat-options"></div>
+            <div id="f-tree" class="dept-tree" hidden></div><p id="traffic-warning" class="redline" hidden>Sorftime 商品搜索不含自然流量占比，开启此项会将商品归入已过滤清单</p><div id="chosen-cat"></div><div id="cat-options" class="cat-options"></div>
           </details>
           <section id="barrier-panel" aria-labelledby="barrier-title">
             <div class="barrier-top">
@@ -135,7 +143,7 @@
         <div class="row-between wrap result-heading">
           <div class="result-title"><h2>商品结果 <span id="result-count"></span></h2>
             <span id="search-mode-tag" class="tag hidden"></span>
-            <span id="search-meta" class="hint"></span>
+            <span id="search-meta" class="hint"></span><button id="view-filtered" class="small" hidden></button>
             <button class="text-btn small hidden" id="hide-example">收起示例</button>
           </div>
           <div class="toolbar result-tools">
@@ -211,7 +219,7 @@
             <p class="hint">限美国站（US）。所有筛选按原单位填报（美元 / 0–5 星 / 磅 / 立方英寸 / 0–100 整数），后端自动换算，前端勿乘倍率。</p>
             <div class="grid">
               <label>模式<select id="sf-lp-mode"><option value="search">搜低价蓝海类目（5pt）</option><option value="products">查指定类目低价商品（5pt）</option></select></label>
-              <label>类目 NodeID<input id="sf-lp-node" placeholder="products 模式必填，search 模式可选"></label>
+              <label>类目编号<input id="sf-lp-node" placeholder="查商品必填，查类目可选"></label>
               <label>页码<input id="sf-lp-page" type="number" min="1" value="1"></label>
               <label class="sf-lp-search-only">均价下限 (USD)<input id="sf-lp-pmin" type="number" min="0" step="0.01" placeholder="如 10"></label>
               <label class="sf-lp-search-only">均价上限 (USD)<input id="sf-lp-pmax" type="number" min="0" step="0.01" placeholder="如 25"></label>
@@ -234,11 +242,11 @@
                 <option value="returns">退货原因分析（5pt）</option>
                 <option value="insights">评论洞察（5pt）</option>
               </select></label>
-              <label class="sf-dem-f" data-dem="search">检索方式<select id="sf-dem-qtype"><option value="3">按关键词 (3)</option><option value="2">按 ASIN (2)</option><option value="1">按类目 NodeID (1)</option></select></label>
-              <label class="wide sf-dem-f" data-dem="search">检索值 (name)<input id="sf-dem-name" placeholder="关键词 / ASIN / NodeID"></label>
-              <label class="wide sf-dem-f hidden" data-dem="unmet">需求词 (demand_name)<input id="sf-dem-dname" placeholder="如 ps5 controller"></label>
-              <label class="wide sf-dem-f hidden" data-dem="returns insights">需求 ID (demand_id)<input id="sf-dem-did" placeholder="从未满足需求结果中获取"></label>
-              <label class="sf-dem-f hidden" data-dem="insights">情绪倾向<select id="sf-dem-sentiment"><option value="2">差评痛点 (2)</option><option value="1">好评卖点 (1)</option></select></label>
+              <label class="sf-dem-f" data-dem="search">检索方式<select id="sf-dem-qtype"><option value="3">按关键词</option><option value="2">按 ASIN</option><option value="1">按类目编号</option></select></label>
+              <label class="wide sf-dem-f" data-dem="search">检索内容<input id="sf-dem-name" placeholder="关键词 / ASIN / 类目编号"></label>
+              <label class="wide sf-dem-f hidden" data-dem="unmet">需求词<input id="sf-dem-dname" placeholder="如 ps5 controller"></label>
+              <label class="wide sf-dem-f hidden" data-dem="returns insights">需求编号<input id="sf-dem-did" placeholder="从未满足需求结果中获取"></label>
+              <label class="sf-dem-f hidden" data-dem="insights">情绪倾向<select id="sf-dem-sentiment"><option value="2">差评痛点</option><option value="1">好评卖点</option></select></label>
               <label class="sf-dem-f" data-dem="market search unmet">页码<input id="sf-dem-page" type="number" min="1" value="1"></label>
             </div>
             <div class="actions"><button type="button" class="primary" id="btn-sf-demand">查询消费者需求</button></div>
@@ -314,19 +322,19 @@
         <div id="tab-report" class="tab-page card"></div>
         <div id="tab-ask" class="tab-page card hidden">
           <h2>问这份报告</h2>
-          <p class="hint">本地版生成简报 + Codex 提示词：只基于已保存数据回答，证据没有就说不足，不发起新的付费调用。</p>
+          <p class="hint">本地版生成简报 + AI 提示词：只基于已保存数据回答，证据没有就说不足，不发起新的付费调用。</p>
           <div class="grid"><label class="wide">问题<input id="ask-q" placeholder="如：这个商品流量结构怎么样？"></label></div>
           <div class="actions"><button class="primary" id="btn-ask">提问</button>
-            <button id="btn-ask-copy-prompt" class="hidden">复制 Codex 提示词</button></div>
+            <button id="btn-ask-copy-prompt" class="hidden">复制 AI 解读提示词</button></div>
           <div id="ask-result"></div>
           <div class="section-block ai-inline-box" id="ask-ai-panel">
             <div class="row-between wrap">
-              <h3>本地 CLI AI 深度问答 <span class="tag">0 额外 API 费 · 纯文本安全输出</span></h3>
+              <h3>本地 CLI AI 深度问答 <span class="tag">0 额外 API 费 · 安全排版</span></h3>
               <button type="button" class="text-btn small" id="ask-ai-guide-link">本地 CLI 安装教程</button>
             </div>
             <div class="grid">
               <label>AI 引擎<select id="ask-ai-engine"><option value="codebuddy">腾讯 CodeBuddy（推荐）</option><option value="agy">Google Antigravity (AGY)</option><option value="codex">OpenAI Codex</option></select></label>
-              <label class="checkline" id="ask-ai-free-wrap" style="align-self:end"><input type="checkbox" id="ask-ai-free"> 使用免费模型 (hy4flash-free)</label>
+              <label>模型<span class="input-action"><select id="ask-ai-model"><option value="">跟随 CLI 默认模型</option></select><button type="button" id="ask-ai-refresh">刷新模型</button></span><span class="hint" id="ask-ai-model-state"></span><button type="button" class="small" id="ask-ai-check" hidden>一键检测此模型</button></label>
               <label class="checkline" style="align-self:end"><input type="checkbox" id="ask-ai-voc" checked> 附带本地 VOC 评论</label>
             </div>
             <div class="actions">
@@ -389,19 +397,19 @@
         </div>
         <div class="actions">
           <button class="primary" id="btn-research">生成简报</button>
-          <button id="btn-copy-prompt" class="hidden">复制 Codex 提示词</button>
+          <button id="btn-copy-prompt" class="hidden">复制 AI 解读提示词</button>
         </div>
         <div id="research-result"></div>
       </div>
       <div class="card" id="ai-cli-panel">
         <div class="row-between wrap">
-          <h2>本地 CLI AI 深度分析 <span class="tag">纯文本安全渲染 · 0 额外付费</span></h2>
+          <h2>本地 CLI AI 深度分析 <span class="tag">安全排版 · 本地调用</span></h2>
           <button type="button" class="small" id="btn-ai-goto-settings">查看安装与登录教程</button>
         </div>
-        <p class="hint">仅基于本机已存证据/候选/VOC 调用本机已登录 CLI（CodeBuddy / AGY / Codex），输出严格以纯文本展示，不执行命令或 Markdown 脚本。未安装或未通过金丝雀检测时自动降级为离线提示词。</p>
+        <p class="hint">仅基于本机已存证据/候选/VOC 调用本机已登录 CLI（CodeBuddy / AGY / Codex），支持安全排版或纯文本，链接和图片只显示文字。未安装或未通过金丝雀检测时自动降级为离线提示词。</p>
         <div class="grid">
           <label>AI 引擎<select id="ai-engine"><option value="codebuddy">腾讯 CodeBuddy（默认）</option><option value="agy">Google Antigravity (AGY)</option><option value="codex">OpenAI Codex</option></select></label>
-          <label class="checkline" id="ai-free-wrap" style="align-self:end"><input type="checkbox" id="ai-free-model"> 启用 CodeBuddy 免费模型 (hy4flash-free)</label>
+          <label>模型<span class="input-action"><select id="ai-model"><option value="">跟随 CLI 默认模型</option></select><button type="button" id="ai-refresh">刷新模型</button></span><span class="hint" id="ai-model-state"></span><button type="button" class="small" id="ai-check" hidden>一键检测此模型</button></label>
           <label class="checkline" style="align-self:end"><input type="checkbox" id="ai-include-voc" checked> 附带本地 VOC 差评数据</label>
         </div>
         <div class="actions">
@@ -443,14 +451,14 @@
         <div class="grid">
           <label>站点<select id="t-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
           <label>数据源<select id="t-source"><option value="auto">自动路由</option><option value="xydc">仅西柚</option><option value="sorftime">仅 Sorftime（最新 Top100）</option></select></label>
-          <label class="wide">类目名称<input id="t-cat-q" placeholder="如 Baby Products"></label>
+          <label class="wide">类目名称<input id="t-cat-q" maxlength="100" placeholder="中文或英文搜索 · 如 母婴"></label>
         </div>
         <div class="actions">
-          <button id="btn-trend-cat-search">搜类目</button>
+          <button id="btn-trend-cat-search">在线搜类目</button>
           <span id="trend-chosen-cat"></span>
           <button class="primary" id="btn-trend">查看趋势</button>
         </div>
-        <div id="trend-cat-options" class="cat-options"></div>
+        <div id="t-tree" class="dept-tree" hidden></div><div id="trend-cat-options" class="cat-options"></div>
       </div>
       <div id="trend-result"></div>
     </section>
@@ -690,6 +698,11 @@
         <div id="sf-status"></div>
         <div id="sf-quota-result"></div>
       </div>
+      <div class="card" id="updates">
+        <h2>客户端版本与更新 <span class="tag" id="client-version"></span></h2>
+        <div class="actions"><label class="checkline"><input id="automatic-update" type="checkbox" checked>启动时自动检查更新</label>
+        <button id="check-update">检查更新</button><span id="update-result" class="hint" role="status"></span></div>
+      </div>
       <div class="card" id="ai-cli-settings-card">
         <div class="row-between wrap">
           <h2>本地 AI CLI 引擎与小白安装教程</h2>
@@ -701,7 +714,7 @@
             <button type="button" class="small" id="btn-ai-status-refresh">重新探测本机 CLI</button>
           </div>
         </div>
-        <p class="hint">AI 深度分析完全通过本机已登录 CLI 执行（不收取额外接口费）。腾讯 CodeBuddy 默认关闭全部工具可直接启用；AGY 与 Codex 首次需运行一次金丝雀安全检测，确认不会读取本地私密文件。</p>
+        <p class="hint">AI 深度分析完全通过本机已登录 CLI 执行（不收取额外接口费）。腾讯 CodeBuddy 默认关闭全部工具可直接启用；AGY 与 Codex 每次更换模型后需确认金丝雀检测状态。检测通过仍需注意提交的证据内容。</p>
         <div id="ai-cli-list"><p class="empty">正在探测本机 CLI 状态…</p></div>
       </div>
       <div class="card">
@@ -731,6 +744,7 @@
 <dialog id="work-dialog" aria-labelledby="dialog-title"><div class="row-between"><h2 id="dialog-title"></h2><button class="icon-btn" id="dialog-close" aria-label="关闭"><i data-icon="close"></i></button></div><div id="dialog-body"></div></dialog>
 <script src="/static/widgets.js"></script>
 <script src="/static/barriers.js"></script>
+<script src="/static/views.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/discovery.js"></script>
 </body>

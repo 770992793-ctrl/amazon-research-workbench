@@ -1,0 +1,237 @@
+{
+  "departments": {
+    "amazon-devices": [
+      "Amazon Devices & Accessories",
+      "亚马逊设备与配件"
+    ],
+    "amazon-renewed": [
+      "Amazon Renewed",
+      "翻新商品"
+    ],
+    "appliances": [
+      "Appliances",
+      "大家电"
+    ],
+    "arts-crafts": [
+      "Arts, Crafts & Sewing",
+      "艺术手工与缝纫"
+    ],
+    "automotive": [
+      "Automotive",
+      "汽车用品"
+    ],
+    "baby-products": [
+      "Baby",
+      "母婴"
+    ],
+    "beauty": [
+      "Beauty & Personal Care",
+      "美妆与个护"
+    ],
+    "photo": [
+      "Camera & Photo Products",
+      "相机与摄影"
+    ],
+    "wireless": [
+      "Cell Phones & Accessories",
+      "手机与配件"
+    ],
+    "fashion": [
+      "Clothing, Shoes & Jewelry",
+      "服装鞋靴与珠宝"
+    ],
+    "pc": [
+      "Computers & Accessories",
+      "电脑与配件"
+    ],
+    "electronics": [
+      "Electronics",
+      "电子产品"
+    ],
+    "grocery": [
+      "Grocery & Gourmet Food",
+      "食品杂货"
+    ],
+    "handmade": [
+      "Handmade Products",
+      "手工制品"
+    ],
+    "hpc": [
+      "Health & Household",
+      "健康与家居"
+    ],
+    "home-garden": [
+      "Home & Kitchen",
+      "家居与厨房"
+    ],
+    "industrial": [
+      "Industrial & Scientific",
+      "工业与科学"
+    ],
+    "kitchen": [
+      "Kitchen & Dining",
+      "厨房与餐饮"
+    ],
+    "musical-instruments": [
+      "Musical Instruments",
+      "乐器"
+    ],
+    "office-products": [
+      "Office Products",
+      "办公用品"
+    ],
+    "lawn-garden": [
+      "Patio, Lawn & Garden",
+      "庭院与园艺"
+    ],
+    "pet-supplies": [
+      "Pet Supplies",
+      "宠物用品"
+    ],
+    "sporting-goods": [
+      "Sports & Outdoors",
+      "运动与户外"
+    ],
+    "hi": [
+      "Tools & Home Improvement",
+      "工具与家装"
+    ],
+    "toys-and-games": [
+      "Toys & Games",
+      "玩具与游戏"
+    ],
+    "boost": [
+      "Unique Finds",
+      "特色发现"
+    ],
+    "videogames": [
+      "Video Games",
+      "电子游戏"
+    ]
+  },
+  "sites": {
+    "UK": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "DE": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "FR": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "IT": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "ES": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "JP": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "CA": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "AU": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "MX": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "IN": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "AE": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "BR": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "SA": [
+      "electronics",
+      "toys-and-games",
+      "home-garden",
+      "baby-products",
+      "sporting-goods"
+    ],
+    "US": [
+      "amazon-devices",
+      "amazon-renewed",
+      "appliances",
+      "arts-crafts",
+      "automotive",
+      "baby-products",
+      "beauty",
+      "photo",
+      "wireless",
+      "fashion",
+      "pc",
+      "electronics",
+      "grocery",
+      "handmade",
+      "hpc",
+      "home-garden",
+      "industrial",
+      "kitchen",
+      "musical-instruments",
+      "office-products",
+      "lawn-garden",
+      "pet-supplies",
+      "sporting-goods",
+      "hi",
+      "toys-and-games",
+      "boost",
+      "videogames"
+    ]
+  },
+  "confirmed": [
+    "US"
+  ]
+}

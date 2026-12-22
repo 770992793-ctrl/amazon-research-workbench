@@ -14,6 +14,9 @@ SENSITIVE = re.compile(
 )
 
 
+LOCAL_PATH=re.compile(r"(?i)(?:[a-z]:[/\\]+(?:users|桌面|desktop|python\d+)(?:[/\\]+|$)|/(?:home|Users)/[^/\s]+/)")
+
+
 def audit(root):
     failures=[]
     count=0
@@ -36,7 +39,7 @@ def audit(root):
                 if path.suffix==".py":
                     ast.parse(contents.decode("utf-8-sig"),filename=str(rel),feature_version=(3,9))
                 for line,raw in enumerate(contents.splitlines(),1):
-                    if SENSITIVE.search(raw):
+                    if SENSITIVE.search(raw) or LOCAL_PATH.search(raw.decode("utf-8",errors="ignore")):
                         failures.append(f"{rel} (line {line})")
     walk(root)
     return count,failures

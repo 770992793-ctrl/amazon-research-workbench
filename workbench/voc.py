@@ -238,7 +238,7 @@ def analyze_voc(reviews, low_star_only=True):
 def sorftime_reviews(data, asin):
     """Normalize a single page. Never count Customers Say as independent reviews."""
     if isinstance(data,dict):
-        data=next((data[k] for k in ("reviews","list","items","records","rows") if k in data),[data])
+        data=next((data[k] for k in ("reviews","list","items","records","rows","data") if k in data),[data])
     result=[]
     for item in valid.rows(data,"评论页",100):
         if isinstance(item,str):
@@ -249,6 +249,46 @@ def sorftime_reviews(data, asin):
         title=item.get("title") or item.get("review_title")
         if not body and not title:
             raise ValueError("未识别评论正文字段")
-        result.append(dict(asin=asin,body=body,title=title,rating=item.get("rating",item.get("star",item.get("stars"))),
-                           date=item.get("review_date") or item.get("date"),variant=item.get("variant")))
+        rating=None
+        for field in ("star_rating","rating","star","stars","score","review_star"):
+            value=item.get(field)
+            match=re.fullmatch(r"([1-4](?:\.\d+)?|5(?:\.0+)?)\s*(?:out of 5(?: stars?)?|stars?|星)?",
+                               str(value).strip(),re.I)
+            if match:
+                rating=float(match[1])
+                break
+        date=str(item.get("review_date") or item.get("date") or "")
+        if re.fullmatch(r"\d{8}",date):
+            date=date[:4]+"-"+date[4:6]+"-"+date[6:]
+        result.append(dict(asin=asin,body=body,title=title,rating=rating,date=date,
+                           variant=item.get("variant_attribute") or item.get("variant"),
+                           variant_asin=item.get("variant_asin"),verified_purchase=item.get("is_vp"),
+                           helpful=item.get("helpful")))
     return result
+
+
+def legacy_key(review):
+    return (review["site"],review["asin"],review["title"],review["body"],
+            (review["date"] or "").replace("-",""))
+
+
+def repair_identity(conn, review, multiple=False):
+    """Match the pre-3.2 Sorftime date and absent variant only when unambiguous."""
+    candidates = list(conn.execute("""
+        SELECT fingerprint,variant,review_date FROM voc_reviews
+        WHERE source='sorftime' AND site=? AND asin=? AND title=? AND body=?
+        AND replace(coalesce(review_date,''),'-','')=?""",
+        (review["site"], review["asin"], review["title"], review["body"],
+         (review["date"] or "").replace("-",""))))
+    exact = [row for row in candidates if (row["variant"] or "")==(review["variant"] or "")]
+    matches = exact or [row for row in candidates if not row["variant"]]
+    if (len(matches)>1 or (matches and not exact and (len(candidates)>1 or multiple))
+            or (not review["variant"] and candidates and (len(candidates)>1 or not exact))
+            or any(not row["fingerprint"] for row in matches)):
+
+        return False
+    if matches:
+        review["fingerprint"]=matches[0]["fingerprint"]
+    else:
+        review["fingerprint"]=_fingerprint(dict(review,rating=None))
+    return True

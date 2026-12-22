@@ -23,7 +23,10 @@ def main():
                     if isinstance(x,ast.Constant) and isinstance(x.value,str) and x.value.startswith("/api/"):
                         supported.add((fn,x.value))
     supported.add(("POST","/api/jobs/{id}/cancel"))
-    assert len(supported)==67, sorted(supported)
+    new={("GET","/api/ai/cli/models"),("GET","/api/categories/tree"),
+         ("POST","/api/categories/tree/sync"),("GET","/api/app/update/check"),
+         ("POST","/api/app/update/install")}
+    assert new<=supported and len(supported-new)==67, sorted(supported)
     seen=collections.defaultdict(collections.Counter)
     old=s.LocalInstance.http
     def hook(self,method,path,*args,**kwargs):

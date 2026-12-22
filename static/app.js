@@ -160,7 +160,7 @@ async function paidCall(path,body){
 const PAGES={search:["盲选发现","按经营条件筛选亚马逊商品，留下值得验证的候选。"],
   candidates:["候选池","管理候选、标签与监控，批量刷新最新数据。"],
   asin:["深度分析","单个 ASIN 的综合报告、利润与立项核验。"],
-  research:["证据研究","本地版生成简报 + Codex 提示词，不重复扣费。"],
+  research:["证据研究","本地版生成简报 + AI 提示词，不重复扣费。"],
   sourcing:["1688 货源","记录供应商询价、MOQ 与打样状态。"],
   trend:["类目趋势","品牌集中度、价格带与新品占比。"],
   skills:["Skill 工作台","用预设初筛，复核利润和立项条件。"],
@@ -189,7 +189,8 @@ function gotoPage(page, opts={}){
   if(page==="skills") guard(loadSkills());
   if(page==="history") guard(loadHistory());
   if(page==="settings"){ loadStatus().catch(()=>{}); loadAiCliStatus().catch(()=>{}); }
-  if(page==="research") updateAiEngineHints();
+  if(page==="research"){updateAiEngineHints();loadModels("ai");}
+  if(page==="asin")loadModels("ask-ai");
   if(opts.hash!==false && !hashRouting){
     const target=opts.hashPath||("#/"+page);
     if(location.hash!==target) history.pushState(null,"",target);
@@ -214,6 +215,7 @@ async function loadStatus(){
   const revision=++statusRevision, s=await api("/api/status?extended=1");
   if(revision!==statusRevision)return s;
   STATUS_DATA=s;
+  setupUpdates(s);
   const sf=s.providers?.sorftime||{};
   const signature=JSON.stringify([(s.tokens||[]).map(t=>[t.label,t.masked]),sf.configured,sf.label]);
   if(MODE!==s.mode||signature!==tokenSignature){
@@ -277,7 +279,7 @@ const detailCache={};              // "site:asin" -> detail payload
 function readFilters(){
   const v=id=>$(id).value.trim();
   const body={site:$("f-site").value, keyword:v("f-kw"),
-    category_id:chosenCategory?chosenCategory.id:"", category_name:chosenCategory?chosenCategory.name:"",
+    category_origin:chosenCategory?.origin, category_id:chosenCategory?chosenCategory.id:"", category_name:chosenCategory?chosenCategory.name:"",
     price_min:v("f-pmin"), price_max:v("f-pmax"), sales_min:v("f-smin"), sales_max:v("f-smax"),
     rating_min:v("f-rating"), listing_days_max:v("f-days"), traffic:$("f-traffic").value,
     exclude_asins:v("exclude-asins").replace(/[，\s]+/g,",").toUpperCase()||null,
@@ -314,7 +316,7 @@ async function searchCategories(site, query, optionsBox, onPick, source="auto"){
     : '<p class="empty">没搜到类目，换个名称试试。</p>';
   optionsBox.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{
     if(query!==$(discovery?"f-cat-q":"t-cat-q").value.trim())return toast("类目关键词已变化，请重新查询");
-    onPick(options[Number(b.dataset.cat)]); optionsBox.innerHTML=""; });
+    onPick({...options[Number(b.dataset.cat)],origin:data.provider||"xydc"}); optionsBox.innerHTML=""; });
   if(data.cached) toast("类目结果来自缓存，未扣费");
 }
 $("btn-cat-search").onclick=e=>busy(e.currentTarget,()=>
@@ -591,7 +593,7 @@ const SECTION_NAMES={get_asin_variations:"变体结构",get_asin_bsr:"类目排�
   get_asin_orders_last_30_days:"近30天订单",get_asin_order_trends:"订单趋势",
   get_asin_keywords:"关键词",get_parent_asin_ad_overview:"父体广告",
   get_asin_reviews:"评论",asin_info:"商品信息",traffic:"流量结构",keywords:"关键词",
-  product_search:"Sorftime 商品搜索",category_name_search:"Sorftime 类目搜索",category_trend:"Sorftime 类目趋势",
+  product_search:"Sorftime 商品搜索",category_tree:"本站点完整类目树",category_name_search:"Sorftime 类目搜索",category_trend:"Sorftime 类目趋势",
   category_products:"Sorftime 类目商品",product_detail:"商品详情",product_variations:"变体结构",
   product_trend:"历史趋势",product_content:"商品文案与五点",product_traffic_terms:"流量词",
   product_sp_ad_structure:"SP 广告结构",product_reviews:"商品评论",product_customers_say:"买家综合印象 (Customers Say)",
@@ -600,7 +602,7 @@ const SECTION_NAMES={get_asin_variations:"变体结构",get_asin_bsr:"类目排�
   consumer_demand_search:"消费者需求词",unmet_demand_search_from_name:"未满足需求搜索",
   unmet_demand_return_reasons:"退货原因分析",unmet_demand_review_insights:"评论洞察",
   patent_search_from_keyword:"关键词专利检索",patent_request:"专利详情查询",patent_search_from_image:"以图搜外观专利"};
-const KEY_NAMES={ad_ratio:"广告流量占比",traffic_share:"流量份额",fbaFee:"FBA 费",referralFeeRatio:"佣金比例",ratings:"评价数",stars:"星级",country:"站点",currency:"币种",streetDate:"上架日期",orders_last_30_days:"近 30 天订单",cost_credits:"额度用量",asin:"ASIN",title:"标题",brand:"品牌",price:"售价",current_price:"售价",
+const KEY_NAMES={ad_ratio:"广告流量占比",traffic_share:"流量份额",fbaFee:"FBA 费",referralFeeRatio:"佣金比例",ratings:"评分",stars:"星级",country:"站点",currency:"币种",streetDate:"上架日期",orders_last_30_days:"近 30 天订单",cost_credits:"额度用量",asin:"ASIN",title:"标题",brand:"品牌",price:"售价",current_price:"售价",
   rating:"评分",star:"评分",reviews:"评论数",review_count:"评论数",monthly_sales:"月销量",
   sales:"销量",orders:"订单量",order_count:"订单量",revenue:"销售额",monthly_revenue:"月销售额",
   category:"类目",category_path:"类目路径",bsr:"类目排名",rank:"排名",bsr_small:"小类排名",
@@ -612,27 +614,8 @@ const KEY_NAMES={ad_ratio:"广告流量占比",traffic_share:"流量份额",fbaF
   commission_pct:"佣金比例",dimensions:"尺寸",weight:"重量",coupon:"优惠券",list_price:"标价",
   fulfillment:"配送方式",seller_count:"卖家数",month:"月份",date:"日期",growth:"增长率",
   share:"占比",count:"数量",total:"合计",avg_price:"平均售价",new_ratio:"新品占比"};
-const keyLabel=k=>KEY_NAMES[k]||k;
-/* 把任意数据结构摊平成可读指标行（不显示原始结构） */
-function metricRows(payload, limit=24){
-  const rows=[], seen=new Set();
-  const walk=(node,depth)=>{
-    if(rows.length>=limit||depth>5||node===null||node===undefined) return;
-    if(Array.isArray(node)){ node.slice(0,8).forEach(x=>walk(x,depth+1)); return; }
-    if(typeof node!=="object") return;
-    for(const [k,v] of Object.entries(node)){
-      if(rows.length>=limit) return;
-      if(v===null||v===undefined||v===""||/image|url|link|token|id$/i.test(k)&&k!=="asin") continue;
-      if(typeof v==="object"){ walk(v,depth+1); continue; }
-      const label=keyLabel(k), val=/^(organic_ratio|ad_ratio|traffic_share)$/.test(k)?pct(v,"auto"):String(v);
-      if(val.length>80) continue;
-      const sig=label+"="+val; if(seen.has(sig)) continue; seen.add(sig);
-      rows.push([label,val]);
-    }
-  };
-  walk(payload,0);
-  return rows;
-}
+Object.assign(KEY_NAMES,viewLabels);
+const keyLabel=k=>Object.hasOwn(KEY_NAMES,k)?KEY_NAMES[k]:/^[\u3400-\u9fff]+$/.test(k)?k:"其他指标";
 const kvHtml=rows=>rows.length?`<div class="kv">${rows.map(([k,v])=>
   `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>`
   :'<p class="hint">暂无可读指标。</p>';
@@ -746,20 +729,19 @@ function sectionEntries(data){
 function renderReport(data){
   const p=data.product||{}, entries=sectionEntries(data);
   const errors=Object.values(data.errors||{});
-  const summary=[["ASIN",data.asin],["站点 / 币种",data.site+" / "+currency(data.site)],["采集时间",data.created_at||data.saved_at||"—"],["售价",money(p.price,p.site)],["评分",has(p.rating)?"★ "+p.rating:"—"],
+  const summary=[["ASIN",data.asin],["站点 / 币种",data.site+" / "+currency(data.site)],["采集时间",data.created_at||data.saved_at||"—"],["售价",money(p.price,data.site)],["评分",has(p.rating)?"★ "+p.rating:"—"],
     ["评论数",num(p.reviews)],["品牌",fmt(p.brand)],
     ["数据完整度",entries.length+" 个模块"+(errors.length?"，"+errors.length+" 个未取到":"")]];
   $("tab-report").innerHTML=`
     <div class="row-between wrap"><h2>综合报告
       <span class="tag ${data.mode==="real"?"real":""}">${esc(providerLabel(data))}</span></h2>
-      <div class="toolbar"><button class="small" id="btn-report-prompt">复制 Codex 解读提示词</button>
+      <div class="toolbar"><button class="small" id="btn-report-prompt">复制 AI 解读提示词</button>
       <button class="small" id="btn-report-export">导出 HTML</button></div></div>
-    <p class="hint">本地版生成简报 + Codex 提示词。以下指标直接来自已查询数据，缺数据处明确标注，不做推测。
+    <p class="hint">本地版生成简报 + AI 提示词。以下指标直接来自已查询数据，缺数据处明确标注，不做推测。
       ${data.saved_at?"已读取本地快照，本次未扣费。":has(data.actual_cost)?"查询用量 "+esc(data.actual_cost)+" "+billingUnit(data)+"。":""}
       ${data.reused_segments?.length?"已复用此前查过的数据，未重复扣费。":""}</p>
     ${warningsHtml(data)}${unavailableToolsHtml(data)}<div class="section-block"><h3>执行摘要</h3>${kvHtml(summary)}</div>
-    ${entries.map(([name,payload])=>`<div class="section-block"><h3>${esc(name)}</h3>
-      ${kvHtml(metricRows(payload))}</div>`).join("")}
+    ${productViews(data)}
     <div class="section-block"><h3>风险与缺口</h3>
       ${errors.length?errors.map(e=>`<p class="error">${esc(e)}</p>`).join(""):""}
       <p class="hint">差评痛点需在 VOC 页导入或粘贴评论；合规、专利、供应商报价与样品仍需人工核验，见「立项核验」。</p></div>
@@ -792,7 +774,7 @@ function renderReport(data){
       ".error{color:#b91c1c}@media print{body{margin:0;max-width:none}.card,.section-block{break-inside:avoid}}";
     const html="<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"+
       "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>"+
-      esc(data.asin)+" 综合报告</title><style>"+css+"</style></head><body>"+
+      esc(data.asin)+" 综合报告</title><style>"+css+exportStyle()+"</style></head><body>"+
       "<h1>"+esc(data.site)+" · "+esc(data.asin)+"</h1>"+head+clone.innerHTML+"</body></html>";
     const a=document.createElement("a");
     a.href=URL.createObjectURL(new Blob([html],{type:"text/html"}));
@@ -803,8 +785,7 @@ function renderEvidence(data){
   $("tab-evidence").innerHTML=`<h2>核对数据</h2>
     <p class="hint">每个数据模块的可读指标，可与亚马逊前台逐项核对。</p>
     ${unavailableToolsHtml(data)}
-    ${entries.map(([name,payload])=>`<div class="section-block"><h3>${esc(name)}
-      <span class="tag real">已取到</span></h3>${kvHtml(metricRows(payload,40))}</div>`).join("")}
+    ${productViews(data)}
     ${errors.length?`<div class="section-block"><h3>未取到的数据</h3>
       ${errors.map(e=>`<p class="error">${esc(e)}</p>`).join("")}
       <div class="actions"><button id="btn-retry-asin">重新查询（先确认扣费）</button></div></div>`:""}`;
@@ -821,7 +802,7 @@ $("btn-ask").onclick=e=>{ if(!lastAsinData) return toast("先生成分析");
     askPrompt=data.prompt||"";
     $("btn-ask-copy-prompt").classList.toggle("hidden",!askPrompt);
     $("ask-result").innerHTML=`<div class="section-block">
-      <p class="hint">本地版生成简报 + Codex 提示词</p>
+      <p class="hint">本地版生成简报 + AI 提示词</p>
       ${data.answer?`<pre class="answer">${esc(data.answer)}</pre>`:""}
       ${data.brief?`<h3>研究简报</h3><pre class="answer">${esc(data.brief)}</pre>`:""}
       ${data.citations&&data.citations.length?`<p class="hint">引用数据：${data.citations.map(c=>esc(SECTION_NAMES[c]||"数据模块")).join("、")}</p>`:""}
@@ -961,7 +942,7 @@ function renderResearch(data){
   researchPrompt=data.prompt||"";
   $("btn-copy-prompt").classList.toggle("hidden",!researchPrompt);
   $("research-result").innerHTML=`<div class="section-block">
-    <p class="hint">本地版生成简报 + Codex 提示词${data.mode==="demo"?" · 演示数据":""}</p>
+    <p class="hint">本地版生成简报 + AI 提示词${data.mode==="demo"?" · 演示数据":""}</p>
     ${data.answer?`<h3>回答</h3><pre class="answer">${esc(data.answer)}</pre>`:""}
     ${data.brief?`<h3>研究简报</h3><pre class="answer">${esc(data.brief)}</pre>`:""}
     ${data.citations&&data.citations.length?`<p class="hint">引用数据：${data.citations.map(c=>esc(SECTION_NAMES[c]||"数据模块")).join("、")}</p>`:""}
@@ -1051,7 +1032,7 @@ $("btn-trend-cat-search").onclick=e=>busy(e.currentTarget,()=>
 $("btn-trend").onclick=e=>busy(e.currentTarget,async()=>{
   if(!trendCategory) return toast("先搜类目并点选一个");
   const selected=trendCategory;
-  const body={site:$("t-site").value,category_id:trendCategory.id,category_name:trendCategory.name};
+  const body={site:$("t-site").value,category_origin:trendCategory.origin,category_id:trendCategory.id,category_name:trendCategory.name};
   const src=$("t-source")?.value;
   if(src&&src!=="auto") body.source=src;
   const data=await paidCall("/api/category-trend",body);
@@ -1109,7 +1090,7 @@ function validateBlind(content){
   const p=parsePreset(content);
   const numbers=["price_min","price_max","sales_min","sales_max","rating_min","listing_days_max","size_max_cm","size_max_kg","limit"];
   if(p.barriers!==undefined)p.barriers=barrierView.validate(p.barriers);
-  const allowed=[...numbers,"barriers","keyword","category_name","category_id","site","traffic","size_tier","exclude_asins","exclude_brands"];
+  const allowed=[...numbers,"barriers","keyword","category_name","category_id","category_origin","site","traffic","size_tier","exclude_asins","exclude_brands"];
   if(!p||Array.isArray(p)||!allowed.some(key=>has(p[key])))throw new Error("没有识别到盲选条件，可使用「读取当前盲选条件」生成预设。");
   if(/^\s*[\[{]/.test(content)){
     try{JSON.parse(content);}catch(_){throw new Error("请检查 JSON 的引号、逗号与括号。");}
@@ -1297,7 +1278,7 @@ function applyPreset(p){
   set("f-size-cm",p.size_max_cm); set("f-size-kg",p.size_max_kg);
   set("exclude-brands",p.exclude_brands); set("exclude-asins",p.exclude_asins);
   if(p.category_id||p.category_name){
-    chosenCategory={id:p.category_id||"",name:p.category_name||p.category_id,path:p.category_path||""};
+    chosenCategory={origin:p.category_origin,id:p.category_id||"",name:p.category_name||p.category_id,path:p.category_path||""};
     renderChosenCategory(); $("f-advanced").open=true;
   }
   if(has(p.listing_days_max)||p.traffic||p.size_tier||p.exclude_brands||p.exclude_asins) $("f-advanced").open=true;
@@ -1789,13 +1770,9 @@ function renderVoc(data){
     const cs=data.customers_say;
     if(cs===null||cs===undefined){
       csHtml='<p class="hint">Customers Say 暂无汇总数据（该站点不支持或无返回），以下统计仅基于已拉取评论。</p>';
-    }else if(typeof cs==="string"){
-      csHtml=`<div class="section-block"><h3>Customers Say 买家综合印象</h3><pre class="answer">${esc(cs)}</pre></div>`;
-    }else{
-      const csRows=metricRows(cs,24);
-      csHtml=`<div class="section-block"><h3>Customers Say 买家综合印象</h3>${csRows.length?kvHtml(csRows):`<pre class="answer">${esc(JSON.stringify(cs,null,2))}</pre>`}</div>`;
-    }
+    }else csHtml=customersView(cs);
   }
+  if(data.warning)csHtml+='<p class="redline">'+esc(data.warning)+'</p>';
   $("voc-result").innerHTML=`<div class="section-block"><h3>痛点矩阵${data.provider==="sorftime"?' <span class="tag real">Sorftime 评论直拉</span>':""}</h3>
     ${warningsHtml(data)}${unavailableToolsHtml(data)}
     ${data.message&&data.mode==="demo"?`<p class="hint">${esc(data.message)}</p>`:""}
@@ -2107,28 +2084,22 @@ const DEGRADE_REASONS={
   cli_error:"本地 CLI 调用返回异常，已降级为离线提示词。"
 };
 function updateAiEngineHints(){
-  const pairs=[["ai-engine","ai-free-wrap","ai-engine-hint"],["ask-ai-engine","ask-ai-free-wrap","ask-ai-status"]];
-  for(const [selId,freeId,hintId] of pairs){
-    const sel=$(selId); if(!sel) continue;
-    const eng=sel.value;
-    if($(freeId)) $(freeId).classList.toggle("hidden",eng!=="codebuddy");
-    const info=AI_CLI_STATUS?.engines?.[eng];
-    const avail=STATUS_DATA?.ai_cli?.available||[];
-    if($(hintId)){
-      if(info){
-        $(hintId).textContent=info.enabled
-          ? `${info.guide?.name||eng} 已就绪${info.version?" · "+info.version:""}`
-          : `${info.guide?.name||eng} 当前未就绪（${CANARY_LABELS[info.canary]||info.canary}），运行将自动降级为离线提示词`;
-      }else{
-        $(hintId).textContent=avail.includes(eng)
-          ? "引擎已就绪，点击即可分析"
-          : "未就绪或未检测时将自动降级为离线提示词，可到设置页查看安装教程";
-      }
-    }
+  for(const p of ["ai","ask-ai"]){
+    const engine=$(p+"-engine").value;
+    const ready=AI_CLI_STATUS?.engines?.[engine]?.installed||STATUS_DATA?.ai_cli?.available?.includes(engine);
+    $(p==="ai"?"ai-engine-hint":"ask-ai-status").textContent=ready?"使用已保存证据，模型费用按本地账户计":"未就绪时可复制离线提示词";
   }
 }
-for(const id of ["ai-engine","ask-ai-engine"]){
-  if($(id)) $(id).onchange=updateAiEngineHints;
+for(const p of ["ai","ask-ai"]){
+  $(p+"-engine").onchange=()=>{updateAiEngineHints();loadModels(p);};
+  $(p+"-refresh").onclick=()=>loadModels(p,true);
+  $(p+"-model").onchange=()=>modelHint(p);
+  $(p+"-check").onclick=e=>busy(e.currentTarget,async()=>{
+    const engine=$(p+"-engine").value,model=$(p+"-model").value;
+    const r=await post("/api/ai/cli/canary",{engine,model:model||undefined});
+    toast(r.enabled?"金丝雀检测通过":"检测未通过，请检查本地 CLI");
+    if(engine===$(p+"-engine").value)loadModels(p);
+  }).catch(()=>{});
 }
 function renderAiCliCards(){
   const box=$("ai-cli-list"); if(!box) return;
@@ -2208,16 +2179,16 @@ for(const id of ["btn-ai-goto-settings","ask-ai-guide-link"]){
   if($(id)) $(id).onclick=()=>{ gotoPage("settings"); setTimeout(()=>$("ai-cli-settings-card")?.scrollIntoView({behavior:"smooth"}),80); };
 }
 
-/* 本地 CLI AI 执行与严格纯文本渲染（严禁 innerHTML / Markdown） */
+/* 本地 CLI AI 执行与安全 DOM 排版 */
 let activeAiReqId=null;
-function renderAiPlainOutput(box, data){
+function renderAiSafeReport(box, data){
   box.replaceChildren();
   const wrap=document.createElement("div");
   wrap.className="section-block ai-result-block";
   const head=document.createElement("div");
   head.className="row-between wrap";
   const title=document.createElement("h3");
-  title.textContent=data.degraded?"已降级为离线提示词（纯文本）":"本地 CLI AI 分析结果（纯文本 · 0 费用）";
+  title.textContent=data.degraded?"已降级为离线提示词（纯文本）":"本地 AI 分析报告";
   const tools=document.createElement("div");
   tools.className="toolbar";
   const tag=document.createElement("span");
@@ -2226,8 +2197,8 @@ function renderAiPlainOutput(box, data){
   tools.append(tag);
   const copyBtn=document.createElement("button");
   copyBtn.type="button"; copyBtn.className="small";
-  const plainText=data.degraded?String(data.prompt||""):String(data.text||"");
-  copyBtn.textContent=data.degraded?"复制离线提示词":"复制分析结果";
+  const plainText=cleanReport(String(data.degraded?data.prompt||"":data.text||""),!data.degraded);
+  copyBtn.textContent=data.degraded?"复制离线提示词":"复制纯文本";
   copyBtn.onclick=()=>copyPrompt(plainText);
   tools.append(copyBtn);
   if(data.degraded){
@@ -2247,13 +2218,14 @@ function renderAiPlainOutput(box, data){
   }else{
     const meta=document.createElement("p");
     meta.className="hint";
-    meta.textContent=`引擎：${data.engine||"—"} · 费用：${num(data.actual_cost??0)} · 渲染模式：纯文本（textContent）`;
+    meta.textContent=`引擎：${data.engine||"—"} · 工作台额外用量 ${num(data.actual_cost??0)}`;
     wrap.append(meta);
   }
   const pre=document.createElement("pre");
   pre.className="answer ai-plain-output";
   pre.textContent=plainText||"（未返回内容）";
   wrap.append(pre);
+  if(!data.degraded)formatReport(wrap,tools,pre,plainText);
   box.append(wrap);
 }
 function renderAiError(box, err){
@@ -2269,13 +2241,13 @@ function renderAiError(box, err){
   }
   box.append(p);
 }
-async function runCliAiFlow({engine,freeModel,includeVoc,asin,site,question,evidenceId,resultBox,runBtn,cancelBtn}){
+async function runCliAiFlow({engine,model,includeVoc,asin,site,question,evidenceId,resultBox,runBtn,cancelBtn}){
   if(!asin&&!evidenceId) return toast("请先输入有效 ASIN 或先完成商品分析");
   if(asin&&!/^[A-Z0-9]{10}$/.test(asin)) return toast("ASIN 应为 10 位字母或数字");
   const reqId=newRequestId();
   activeAiReqId=reqId;
   const body={engine,site:site||"US",question:question||"请基于已保存证据给出立项结论、核心依据、风险缺口与下一步行动。",include_voc:!!includeVoc,request_id:reqId};
-  if(engine==="codebuddy"&&freeModel) body.model="hy4flash-free";
+  if(model) body.model=model;
   if(evidenceId) body.evidence_id=evidenceId;
   else if(asin) body.asin=asin;
   if(cancelBtn){ cancelBtn.classList.remove("hidden"); cancelBtn.disabled=false; }
@@ -2284,7 +2256,7 @@ async function runCliAiFlow({engine,freeModel,includeVoc,asin,site,question,evid
   resultBox.append(loading);
   try{
     const data=await busy(runBtn,()=>post("/api/ai/run",body));
-    if(data) renderAiPlainOutput(resultBox,data);
+    if(data) renderAiSafeReport(resultBox,data);
   }catch(err){
     renderAiError(resultBox,err);
   }finally{
@@ -2301,7 +2273,7 @@ async function cancelActiveAi(btn){
   }catch(err){ toast("取消失败："+err.message); }
 }
 if($("btn-ai-run"))$("btn-ai-run").onclick=()=>runCliAiFlow({
-  engine:$("ai-engine").value, freeModel:$("ai-free-model").checked,
+  engine:$("ai-engine").value, model:$("ai-model").value,
   includeVoc:$("ai-include-voc").checked, asin:$("r-asin").value.trim().toUpperCase(),
   site:$("r-site").value, question:$("r-q").value.trim(),
   resultBox:$("ai-result"), runBtn:$("btn-ai-run"), cancelBtn:$("btn-ai-cancel")
@@ -2310,7 +2282,7 @@ if($("btn-ai-cancel"))$("btn-ai-cancel").onclick=e=>cancelActiveAi(e.currentTarg
 if($("btn-ask-ai"))$("btn-ask-ai").onclick=()=>{
   if(!lastAsinData) return toast("请先生成商品深度分析");
   runCliAiFlow({
-    engine:$("ask-ai-engine").value, freeModel:$("ask-ai-free").checked,
+    engine:$("ask-ai-engine").value, model:$("ask-ai-model").value,
     includeVoc:$("ask-ai-voc").checked, asin:lastAsinData.asin, site:lastAsinData.site,
     evidenceId:lastAsinData.evidence_id||null, question:$("ask-q").value.trim(),
     resultBox:$("ask-ai-output"), runBtn:$("btn-ask-ai"), cancelBtn:$("btn-ask-ai-cancel")
@@ -2351,7 +2323,7 @@ function renderGenericDataView(box, title, data, extraBanner=""){
   const rows=extractRecords(data.data);
   let bodyHtml="";
   if(rows.length&&typeof rows[0]==="object"&&rows[0]!==null){
-    const keys=[...new Set(rows.slice(0,10).flatMap(r=>Object.keys(r||{})))].filter(k=>!/image|img|url|pic/i.test(k)).slice(0,10);
+    const keys=[...new Set(rows.slice(0,10).flatMap(r=>Object.keys(r||{})))].filter(k=>k!=="group"&&!/image|img|url|pic/i.test(k)).slice(0,10);
     bodyHtml=`<div class="table-wrap"><table><thead><tr>${keys.map(k=>`<th>${esc(keyLabel(k))}</th>`).join("")}<th>快捷操作</th></tr></thead><tbody>
       ${rows.slice(0,50).map(r=>{
         const asin=r.asin||r.ASIN||"";
@@ -2363,28 +2335,27 @@ function renderGenericDataView(box, title, data, extraBanner=""){
         if(demandId) ops.push(`<button type="button" class="small" data-sf-did="${esc(String(demandId))}">查退货/洞察</button>`);
         return `<tr>${keys.map(k=>{
           const v=r[k];
-          const txt=v===null||v===undefined||v===""?"—":(typeof v==="object"?JSON.stringify(v).slice(0,80):String(v).slice(0,100));
+          const txt=displayValue(k,v,data.site);
           return `<td>${esc(txt)}</td>`;
         }).join("")}<td><div class="ops">${ops.join("")||"—"}</div></td></tr>`;
       }).join("")}</tbody></table></div>`;
   }else if(data.data&&typeof data.data==="object"&&!Array.isArray(data.data)&&Object.keys(data.data).length){
-    const kv=metricRows(data.data,30);
-    bodyHtml=kv.length?kvHtml(kv):`<pre class="answer">${esc(JSON.stringify(data.data,null,2))}</pre>`;
+    bodyHtml=recordView(data.data,data.site);
   }else{
     bodyHtml=`<p class="empty">${esc(data.message||"未返回匹配记录。")}</p>`;
   }
   box.innerHTML=`<div class="section-block">
     <div class="row-between wrap"><h3>${esc(title)} <span class="tag ${data.mode==="real"?"real":"warn"}">${esc(providerLabel(data))}</span></h3>
       <span class="hint">${esc(data.site||"US")} 站${has(data.actual_cost)&&data.mode==="real"?" · 实耗 "+esc(data.actual_cost)+" "+billingUnit(data):""}${rows.length?" · 返回 "+rows.length+" 条":""}</span></div>
-    ${extraBanner}${warningsHtml(data)}${unavailableToolsHtml(data)}${bodyHtml}</div>`;
+    ${extraBanner}${warningsHtml(data)}${unavailableToolsHtml(data)}${overview(rows,data.site)}${bodyHtml}</div>`;
 }
 if($("sf-explore-result"))$("sf-explore-result").onclick=e=>{
   const a=e.target.closest("[data-sf-asin]");
   if(a){ $("a-asin").value=a.dataset.sfAsin; $("a-site").value=a.dataset.sfSite||"US"; gotoPage("asin",{hashPath:"#/asin/"+(a.dataset.sfSite||"US")+"/"+a.dataset.sfAsin}); return; }
   const n=e.target.closest("[data-sf-node]");
-  if(n){ $("sf-lp-mode").value="products"; syncLowPriceFields(); $("sf-lp-node").value=n.dataset.sfNode; $("sf-explore-tabs").querySelector('[data-sf-tab="low-price"]').click(); toast("已填入 NodeID，点击查询获取类目下低价商品"); return; }
+  if(n){ $("sf-lp-mode").value="products"; syncLowPriceFields(); $("sf-lp-node").value=n.dataset.sfNode; $("sf-explore-tabs").querySelector('[data-sf-tab="low-price"]').click(); toast("已填入类目编号，点击查询获取类目下低价商品"); return; }
   const d=e.target.closest("[data-sf-did]");
-  if(d){ $("sf-dem-mode").value="returns"; syncDemandFields(); $("sf-dem-did").value=d.dataset.sfDid; $("sf-explore-tabs").querySelector('[data-sf-tab="demand"]').click(); toast("已填入 demand_id，可查退货原因或评论洞察"); }
+  if(d){ $("sf-dem-mode").value="returns"; syncDemandFields(); $("sf-dem-did").value=d.dataset.sfDid; $("sf-explore-tabs").querySelector('[data-sf-tab="demand"]').click(); toast("已填入需求编号，可查退货原因或评论洞察"); }
 };
 if($("btn-sf-potential"))$("btn-sf-potential").onclick=e=>busy(e.currentTarget,async()=>{
   const body={site:$("sf-pot-site").value, delivery_type:$("sf-pot-delivery").value, page:Number($("sf-pot-page").value)||1};
@@ -2397,7 +2368,7 @@ if($("btn-sf-potential"))$("btn-sf-potential").onclick=e=>busy(e.currentTarget,a
 }).catch(()=>{});
 if($("btn-sf-low-price"))$("btn-sf-low-price").onclick=e=>busy(e.currentTarget,async()=>{
   const mode=$("sf-lp-mode").value, nodeId=$("sf-lp-node").value.trim();
-  if(mode==="products"&&!nodeId) return toast("products 模式必须填写类目 NodeID");
+  if(mode==="products"&&!nodeId) return toast("查询类目商品必须填写类目编号");
   const body={site:"US",mode,page:Number($("sf-lp-page").value)||1};
   if(nodeId) body.node_id=nodeId;
   if(mode==="search"){
@@ -2420,7 +2391,7 @@ if($("btn-sf-demand"))$("btn-sf-demand").onclick=e=>busy(e.currentTarget,async()
     const dn=$("sf-dem-dname").value.trim(); if(!dn) return toast("请填写需求词 (demand_name)");
     body.demand_name=dn; body.page=Number($("sf-dem-page").value)||1;
   }else if(mode==="returns"||mode==="insights"){
-    const did=$("sf-dem-did").value.trim(); if(!did) return toast("请填写需求 ID (demand_id)");
+    const did=$("sf-dem-did").value.trim(); if(!did) return toast("请填写需求编号");
     body.demand_id=did;
     if(mode==="insights") body.sentiment=Number($("sf-dem-sentiment").value)||2;
   }else{

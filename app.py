@@ -25,7 +25,8 @@ import argparse
 import base64
 from contextlib import closing, nullcontext
 from functools import lru_cache
-from workbench import ai_cli, sorftime
+from workbench import ai_cli, sorftime, categories, updater
+from workbench.version import APP_VERSION
 from workbench import catalog, skill_library, backup
 import logging
 import socket
@@ -34,7 +35,7 @@ from workbench import compliance, domain, http_guard, import_hub, security, stor
 from workbench import __version__
 from workbench.ledger import BatchRejected, MCPError, Ledger, LedgerError, cost as actual_cost_of
 from workbench.validation import profit_calc
-from workbench.market import aggregate_category, age_seconds, post_filter
+from workbench.market import aggregate_category, age_seconds, post_filter, post_filter_detailed
 from datetime import date, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -666,7 +667,7 @@ DEMO_PRODUCTS = [
     {"asin": "B0DEMO0012", "title": "[示例] Wooden Stacking Blocks for Kids", "brand": "DemoPlay", "category": "Building Toys", "price": 13.99, "monthly_sales": 3900, "rating": 4.3, "reviews": 208, "listing_days": 260, "organic_ratio": 44, "site": "US"},
 ]
 
-def demo_search(f):
+def demo_search(f, detailed=False):
     out = []
     kw = (f.get("keyword") or f.get("category_keyword") or "").strip().lower()
     category = str(f.get("category_name") or "").replace("（示例）","").strip().casefold()
@@ -699,6 +700,8 @@ def demo_search(f):
         item.update(source="demo", dimensions=f"{12+seed*4} x 10 x 8 cm",weight=f"{65+seed*95} g")
         out.append(item)
     limit = int(f.get("limit") or 20)
+    if detailed:
+        return post_filter_detailed(out, f)
     return post_filter(out, f)[0][:max(1, min(limit, 100))]
 
 def demo_asin(asin, site):
@@ -1009,7 +1012,7 @@ def build_codex_prompt(asin, payload, candidate, question=""):
 
 def answer_from_evidence(question, sections, candidate):
     if not question:
-        return "已生成研究简报和 Codex 提示词。输入问题后可基于已保存证据问答。", []
+        return "已生成研究简报和 AI 提示词。输入问题后可基于已保存证据问答。", []
     terms = [t for t in re.split(r"[\s，。？?、]+", question) if len(t)>=2][:24]
     synonyms = {"流量": ["traffic", "organic"], "订单": ["order"], "销量": ["sales", "order"],
                 "关键词": ["keyword"], "售价": ["price"], "价格": ["price"],
@@ -1132,7 +1135,77 @@ def _pack_value(v):
     return _text(v)
 
 
-def normalize_search_products(payload):
+def normalize_sorftime_products(payload):
+    return normalize_search_products(sorftime.clean_business(payload), sf=True)
+
+
+def _sf_fields(p, it):
+    pick = lambda *keys: _pick(it,keys)
+    price, fee = p.get("price"), _num(it.get("platform_fee"))
+    sub = it.get("sub_category")
+    if isinstance(sub,list) and sub and isinstance(sub[0],(list,dict)):
+        sub=sub[0]
+    if isinstance(sub,list) and len(sub)>=3:
+        sub=dict(name=sub[0],node_id=sub[1],rank=sub[2])
+    sub=_dict(sub)
+    cat=it.get("category")
+    if isinstance(cat,list) and len(cat)>=2:
+        p.update(top_category=_text(cat[0]),category=_text(cat[0]),category_node_id=_text(cat[1]))
+    if sub:
+        p.update(subcategory=_text(sub.get("name")),category_path=" > ".join(filter(None,(
+                 p.get("top_category"),_text(sub.get("name"))))))
+    if p.get("bsr_small") is None:
+        p["bsr_small"]=_num(sub.get("rank"))
+    p.update(rating=_num(_scalar(pick("star_rating","ratings","rating","star","stars","average_rating"))),
+             reviews=_num(_scalar(pick("review_count","rating_count","reviews","reviewCount","ratingCount"))),
+             listing_date=_text(pick("listing_date","online_date")) or p["listing_date"],
+             image=_text(it.get("main_image")) or p["image"],
+             fulfillment="FBA" if _flag(it.get("is_fba")) else _text(it.get("ships_from")) or p["fulfillment"],
+             coupon=pick("coupon","coupon_text","promo"),badges=it.get("badges") or [])
+    for key, aliases in (("monthly_sales",("monthly_sales_volume",)),
+                         ("monthly_revenue",("monthly_sales_amount","month_sales_amount")),
+                         ("annual_sales",("yearly_sales_volume","annual_sales"))):
+        if pick(*aliases) is not None:
+            p[key]=_num(pick(*aliases))
+    if re.fullmatch(r"[0-9]{8}",p["listing_date"] or ""):
+        raw=p["listing_date"]
+        p["listing_date"]=raw[:4]+"-"+raw[4:6]+"-"+raw[6:]
+    if p["listing_days"] is None:
+        p["listing_days"]=_listing_days(p)
+    if it.get("has_brand_store") is not None:
+        p["has_store"]=_flag(it["has_brand_store"])
+    if price and price>0 and fee is not None and fee>=0:
+        p["commission_pct"]=round(100*fee/price,2)
+    size=it.get("package_size_cm")
+    parts=size if isinstance(size,list) and len(size)==3 else _text(size).split(",")
+    if len(parts)==3 and all((_num(x) or 0)>0 for x in parts):
+        p["dimensions"]=" x ".join(str(x).strip() for x in parts)+" cm"
+    grams=_num(it.get("weight_g"))
+    if grams is not None and grams>=0:
+        p["weight"]=f"{grams/1000:.2f} kg" if grams>=1000 else f"{grams:g} g"
+
+
+def business_snapshot(payload):
+    """Rehydrate old Sorftime detail from saved sections without a paid call."""
+    if not isinstance(payload,dict) or payload.get("provider")!="sorftime":
+        return payload
+    result=sorftime.clean_business(payload)
+    sections=result.get("sections")
+    if isinstance(sections,dict) and "product_detail" in sections:
+        products=normalize_sorftime_products(sections["product_detail"])
+        product=next((p for p in products if p["asin"]==result.get("asin")),None)
+        if product:
+            if not product.get("image"):
+                product["image"]=sorftime.first_image(sections.get("product_content"))
+            result["product"]=product
+    return result
+
+
+def filtered_payload(items):
+    return dict(filtered_items=items[:500],filtered_total=len(items))
+
+
+def normalize_search_products(payload, sf=False):
     """One shared normalizer for list, generic and 西柚 nested responses."""
     products = normalize_products(payload)
     for p in products:
@@ -1166,6 +1239,8 @@ def normalize_search_products(payload):
                  fba_fee=_num(_scalar(_pick(it,["fbaFee","fba_fee"]))),
                  commission_pct=_percentage(it.get("referralFeeRatio")) if "referralFeeRatio" in it
                                 else _percentage(it.get("commission_pct"), False))
+        if sf:
+            _sf_fields(p,it)
         if p.get("price") is None:
             p["price"] = _num(_scalar(pd))
         if p.get("monthly_sales") is None:
@@ -1514,14 +1589,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.serve_file(STATIC / "index.html", "text/html; charset=utf-8", session=True)
         if path.startswith("/static/"):
             name = Path(path).name
-            if name not in ("app.js","widgets.js","barriers.js","discovery.js","style.css","index.html"):
+            if name not in ("app.js","views.js","widgets.js","barriers.js","discovery.js","style.css","index.html"):
                 return self.send_json({"error":"not found"},404)
             ctype = {"style.css": "text/css", "index.html": "text/html"}.get(name, "application/javascript")
             return self.serve_file(STATIC / name, ctype + "; charset=utf-8", session=(name == "index.html"))
         if path == "/api/health":
             return self.send_json({"service":"amazon-research-workbench-share","version":3})
+        params = {k:v[0] for k,v in parse_qs(parsed.query).items()}
+        if path == "/api/ai/cli/models":
+            return self.send_json(self.server.cli.models(params.get("engine","codebuddy"),params.get("refresh")=="1"))
+        if path == "/api/categories/tree":
+            return self.send_json(categories.query(BASE,params))
+        if path == "/api/app/update/check":
+            return self.send_json(updater.check(self.update_enabled(),params.get("force")=="1"))
         if path == "/api/ai/cli/status":
-            return self.send_json(self.server.cli.status())
+            return self.send_json(self.server.cli.status(probe=not getattr(self.server,"smoke",False)))
         if path == "/api/status":
             tokens = load_tokens()
             pool = _pool if tokens else None
@@ -1529,7 +1611,8 @@ class Handler(BaseHTTPRequestHandler):
             extra = {}
             if sf or not tokens or parse_qs(parsed.query).get("extended")==["1"]:
                 cli = self.server.cli.status(probe=False)
-                extra = {"providers":{"xydc":{"configured":bool(tokens),"count":len(tokens)},
+                extra = {"update_settings":updater.preferences(BASE),"app_version":APP_VERSION,"desktop":bool(getattr(self.server,"desktop",False)),
+                         "providers":{"xydc":{"configured":bool(tokens),"count":len(tokens)},
                                       "sorftime":{"configured":bool(sf),"label":sf.label if sf else None}},
                          "server_caps":self.server.ledger.caps,
                          "provider_mode":("both" if sf and tokens else "sorftime" if sf else "xydc" if tokens else "demo"),
@@ -1606,7 +1689,7 @@ class Handler(BaseHTTPRequestHandler):
             if not row:
                 return self.send_json({"error": "记录不存在"}, 404)
             item = dict(row)
-            item["payload"] = valid.strict_loads(item.pop("payload_json") or "{}")
+            item["payload"] = business_snapshot(valid.strict_loads(item.pop("payload_json") or "{}"))
             if not isinstance(item["payload"],dict) or item["payload"].get("_truncated"):
                 raise ValueError("旧版历史记录不完整，无法恢复")
             return self.send_json(item)
@@ -1627,7 +1710,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json({"evidence": rows})
             if not row: return self.send_json({"error":"证据不存在"},404)
             item=dict(row)
-            payload = valid.strict_loads(item.pop("payload_json") or "{}")
+            payload = business_snapshot(valid.strict_loads(item.pop("payload_json") or "{}"))
             if not isinstance(payload,dict) or payload.get("_truncated"):
                 raise ValueError("旧证据不完整，请重新分析")
             return self.send_json({**item,"payload":payload,"sections":payload.get("sections") or {}})
@@ -1877,6 +1960,9 @@ class Handler(BaseHTTPRequestHandler):
             provider=sf if source=="sorftime" else xy
             if not provider and (sf or xy) and path not in sorftime.EXCLUSIVE:
                 raise ValueError("所选数据源未配置")
+            if path in ("/api/search","/api/category-trend") and data.get("category_id") and provider:
+                with closing(db()) as conn:
+                    categories.resolve_selection(BASE, conn, data, source)
             if source=="xydc" and provider:
                 check_xydc_site(data["site"])
             self._pool_snapshot=provider
@@ -1936,7 +2022,15 @@ class Handler(BaseHTTPRequestHandler):
             raise RuntimeError("响应数量错误")
         return result[0]
 
+    def update_enabled(self):
+        return (getattr(self.server,"desktop",False) and not getattr(self.server,"smoke",False)
+                and bool(get_sorftime() or load_tokens()))
+
     def _dispatch(self, path, data):
+        if path == "/api/app/update/install":
+            return self.send_json(updater.install(self.update_enabled(),data,getattr(self.server,"exit_app",None)))
+        if path == "/api/categories/tree/sync":
+            return self.api_sorftime(path,data)
         if path in ("/api/ai/run","/api/ai/cli/canary"):
             return self.api_cli(path,data)
         if path in ("/api/sorftime/potential","/api/sorftime/low-price","/api/sorftime/demand",
@@ -2053,6 +2147,13 @@ class Handler(BaseHTTPRequestHandler):
                                    label=sf.label if sf else None,mode=self.mode()))
 
     def api_settings(self, data):
+        if data.get("action")=="update_preferences":
+            auto=valid.flag(data.get("automatic"))
+            ignored=data.get("ignored","")
+            if ignored!="":
+                updater.parse_semver(ignored)
+            security.atomic_write_json(BASE/"update_preferences.json",dict(automatic=auto,ignored=ignored))
+            return self.send_json({"ok":True})
         if data.get("provider")=="sorftime":
             with _config_lock:
                 sorftime.configure(USER_DATA/"sorftime_tokens.json",data)
@@ -2143,15 +2244,19 @@ class Handler(BaseHTTPRequestHandler):
         canon = {k: f.get(k) for k in ("site","keyword","category_keyword","category_id","price_min","price_max",
                  "sales_min","sales_max","rating_min","listing_days_max","traffic","limit","size_tier",
                  "size_max_cm","size_max_kg","exclude_brands","exclude_asins","force_refresh")}
+        detailed = f.get("include_filtered") is True or self._source=="sorftime"
+        if detailed:
+            canon["include_filtered"]=True
         token = confirm_token("search", canon)
         pool = self.provider()
         if pool is None:
-            products = demo_search({**f,"limit":100})
+            products,removed = demo_search({**f,"limit":100},detailed=True)
+            extra = filtered_payload(removed) if detailed else {}
             dropped = len(DEMO_PRODUCTS) - len(products)
             products = products[:limit]
             add_history("search", f"盲选(演示) 返回{len(products)}", "demo", "0",
-                        {"filters": f, "products": products, "organic_unit":"percent"}, tool="demo", actual_cost=0)
-            return self.send_json({"mode": "demo", "demo": True, "products": products, "count": len(products),
+                        {**extra,"filters": f, "products": products, "organic_unit":"percent"}, tool="demo", actual_cost=0)
+            return self.send_json({**extra,"mode": "demo", "demo": True, "products": products, "count": len(products),
                                    "filtered_out": dropped, "actual_cost":0, "site":f["site"], "message":"演示数据，不是真实西柚数据。"})
         phash = params_hash({**canon, "force_refresh":False, "normalizer":3})
         if not f.get("force_refresh"):
@@ -2195,12 +2300,14 @@ class Handler(BaseHTTPRequestHandler):
                     warnings.append("部分商品未取得补充信息；缺少筛选所需指标的商品不计入结果")
             if len(targets)<len(products):
                 warnings.append("受服务器上限影响，部分商品未补查")
-        products, dropped = post_filter(products, f)
-        products = products[:limit]
         for product in products:
             product.update(site=f["site"], source="real")
+        products, removed = post_filter_detailed(products, f)
+        dropped=len(removed)
+        extra=filtered_payload(removed) if detailed else {}
+        products = products[:limit]
         actual = pool.subtotal()
-        out = {"mode":"real","site":f["site"],"products":products,"count":len(products),
+        out = {**extra,"mode":"real","site":f["site"],"products":products,"count":len(products),
                "filtered_out":dropped,"enriched":enriched,"actual_cost":actual,"estimated_cost":est,
                "token_label":entry["label"],"cached":False,"warnings":warnings}
         if not warnings:
@@ -2209,7 +2316,7 @@ class Handler(BaseHTTPRequestHandler):
                              ((datetime.now()-timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S"),))
                 conn.execute("INSERT OR REPLACE INTO search_cache VALUES(?,?,?)",(phash,safe_json(out),now()))
         add_history("search",f"盲选 返回{len(products)}","real",est,
-                    {"filters":{**canon,"category_name":f.get("category_name")},"products":products,
+                    {**extra,"filters":{**canon,"category_name":f.get("category_name")},"products":products,
                      "warnings":warnings,"organic_unit":"percent"},tool="search_products",token_label=entry["label"],
                     status="部分完成" if warnings else "完成", actual_cost=actual)
         return self.send_json(out)
@@ -2410,7 +2517,7 @@ class Handler(BaseHTTPRequestHandler):
             payload = valid.strict_loads(row["payload_json"])
             if not isinstance(payload,dict) or not isinstance(payload.get("sections"),dict):
                 return None
-            return {**payload,"asin":asin,"site":site,"mode":mode,
+            return {**business_snapshot(payload),"asin":asin,"site":site,"mode":mode,
                     "created_at":row["created_at"],"evidence_id":row["id"]}
         except (TypeError,ValueError):
             return None
@@ -2951,10 +3058,28 @@ class Handler(BaseHTTPRequestHandler):
         reviews,_ = voc.dedupe_reviews(reviews)
         stamp = now()
         with _db_lock, closing(db()) as conn, conn:
-            inserted = conn.executemany("""INSERT OR IGNORE INTO voc_reviews(asin,site,rating,title,body,variant,
-                created_at,source,review_date,fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?)""",
-                ((r.get("asin") or "",site,r["rating"],r["title"],r["body"],r.get("variant") or "",
-                  stamp,source,r.get("date") or "",r["fingerprint"]) for r in reviews)).rowcount
+            before = conn.execute("SELECT count(*) FROM voc_reviews").fetchone()[0]
+            ambiguous=0
+            identities={}
+            if source=="sorftime":
+                for r in reviews:
+                    identities.setdefault(voc.legacy_key(r),set()).add(r["variant"])
+            for r in reviews:
+                if source=="sorftime" and not voc.repair_identity(conn,r,len(identities[voc.legacy_key(r)])>1):
+                    ambiguous+=1
+                    continue
+                conn.execute("""INSERT INTO voc_reviews(asin,site,rating,title,body,variant,
+                    created_at,source,review_date,fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(fingerprint) WHERE fingerprint IS NOT NULL DO UPDATE SET
+                    rating=COALESCE(voc_reviews.rating, excluded.rating),
+                    variant=COALESCE(NULLIF(voc_reviews.variant,''),excluded.variant),
+                    review_date=excluded.review_date
+                    WHERE voc_reviews.rating IS NULL AND excluded.rating IS NOT NULL""",
+                    (r.get("asin") or "",site,r["rating"],r["title"],r["body"],r.get("variant") or "",
+                     stamp,source,r.get("date") or "",r["fingerprint"]))
+            inserted = conn.execute("SELECT count(*) FROM voc_reviews").fetchone()[0]-before
+        if ambiguous:
+            result["warning"]=f"{ambiguous} 条评论身份不唯一，已跳过，请核对变体与日期"
         return self.send_json({**result,"inserted":inserted,"existing":len(reviews)-inserted})
 
     def api_compliance(self, data):
@@ -3042,8 +3167,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("不允许指定外部命令、路径或额外参数")
             engine=data.get("engine",ai_cli.DEFAULT)
             ai_cli.check_engine(engine,data.get("model"))
+            if data.get("model"):
+                self.server.cli.validate(engine,data["model"],ai_cli.locate(engine))
             if path=="/api/ai/cli/canary":
-                return self.send_json(self.server.cli.canary(engine))
+                return self.send_json(self.server.cli.canary(engine,**({"model":data["model"]} if data.get("model") else {})))
             self.server.cli.begin_job(self.session,data.get("request_id"))
             question=valid.text(data.get("question") or data.get("kind") or "生成立项评估报告","问题",3000,True)
             asin=valid.asin(data.get("asin"),optional=True)
@@ -3108,7 +3235,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/category-trend":self.api_category_trend,"/api/category-search":self.api_category_search
                 }[path](d))
                 return self.send_json({**base,**demo},status)
-            base.update(demo=True,data=[],message="未配置 Sorftime，未调用上游。")
+            base.update(demo=True,data=[],status="unconfigured",message="未配置 Sorftime，未调用上游。")
             if path=="/api/voc/fetch":
                 base.update(voc.analyze_voc([]),inserted=0,existing=0,customers_say=None)
             if path=="/api/compliance/patent-search":
@@ -3125,7 +3252,7 @@ class Handler(BaseHTTPRequestHandler):
         estimated=sum(p[2] for p in plan)
         token=confirm_token("sorftime",dict(path=path,plan=plan,version=SORFTIME_PRICE_VERSION))
         cache_site="sorftime:"+site
-        cache_key="sorftime:"+params_hash({k:v for k,v in d.items() if k not in
+        cache_key="sorftime:v32:"+params_hash({k:v for k,v in d.items() if k not in
                    ("confirm","confirm_token","max_credits","max_points","request_id","source","force_refresh")})
         if not d.get("force_refresh") and not d.get("confirm"):
             with closing(db()) as conn:
@@ -3139,7 +3266,7 @@ class Handler(BaseHTTPRequestHandler):
                     row=conn.execute("SELECT * FROM detail_cache WHERE site=? AND asin=?",(cache_site,asin)).fetchone()
                     detail=fresh(row,"payload_json",86400)
                     if detail:
-                        return self.send_json(dict(base,cached=True,detail=detail,asin=asin,errors={}))
+                        return self.send_json(dict(base,cached=True,detail=sorftime.clean_business(detail),asin=asin,errors={}))
                 if path=="/api/search":
                     row=conn.execute("SELECT * FROM search_cache WHERE params_hash=?",(cache_key,)).fetchone()
                     hit=fresh(row,"result_json",900)
@@ -3163,12 +3290,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             for name,args,cost in plan:
                 value,_=self._meter.call_tool(name,args,cost)
+                value=sorftime.clean_business(value)
                 sections[name]=value
                 if name=="product_search":
                     pages.append(value)
-                    if len(normalize_search_products(value))<20:
+                    if len(normalize_sorftime_products(value))<20:
                         break
-                if name=="product_detail" and not any(p["asin"]==asin for p in normalize_search_products(value)):
+                if name=="product_detail" and not any(p["asin"]==asin for p in normalize_sorftime_products(value)):
                     raise sorftime.ServiceError("商品信息与 ASIN 不匹配，已停止后续调用，请核对账单")
         finally:
             if self._meter.used:
@@ -3182,7 +3310,13 @@ class Handler(BaseHTTPRequestHandler):
         first=sections[plan[0][0]]
         kind=path.rsplit("/",1)[1]
         if path=="/api/search":
-            products,dropped=post_filter(normalize_search_products(pages),d)
+            candidates=normalize_sorftime_products(pages)
+            for item in candidates:
+                item.update(site=site,source="real")
+            products,removed=post_filter_detailed(candidates,d)
+            dropped=len(removed)
+            out.update(filtered_payload(removed),filters={k:v for k,v in sorftime.clean_business(d).items() if k not in
+                       ("confirm","confirm_token","max_credits","max_points","request_id")})
             products=products[:int(d.get("limit") or 20)]
             for item in products:
                 item.update(site=site,source="real")
@@ -3190,6 +3324,9 @@ class Handler(BaseHTTPRequestHandler):
                        page_size=20,pages_fetched=len(pages))
             with closing(db()) as conn,conn:
                 conn.execute("INSERT OR REPLACE INTO search_cache VALUES(?,?,?)",(cache_key,safe_json(out),now()))
+        elif path=="/api/categories/tree/sync":
+            count=categories.save(BASE,site,first)
+            out.update(status="synced",count=count,message=f"已同步 {count} 个类目，后续本地选择免费")
         elif path=="/api/category-search":
             options=parse_category_options(first)
             out.update(options=options)
@@ -3198,17 +3335,19 @@ class Handler(BaseHTTPRequestHandler):
                     conn.execute("INSERT OR REPLACE INTO category_cache VALUES(?,?,?,?)",
                                  (cache_site,plan[0][1]["category_name"].lower(),safe_json(options),now()))
         elif path=="/api/category-trend":
-            out.update(aggregate_category(normalize_search_products(sections["category_products"]),
+            out.update(aggregate_category(normalize_sorftime_products(sections["category_products"]),
                                           d.get("category_name",""),site))
             out.update(category_id=plan[0][1]["node_id"],trend=first)
         elif path in ("/api/asin","/api/detail"):
-            product=next(p for p in normalize_search_products(first) if p["asin"]==asin)
+            product=next(p for p in normalize_sorftime_products(first) if p["asin"]==asin)
+            if not product.get("image"):
+                product["image"]=sorftime.first_image(sections.get("product_content"))
             out.update(asin=asin,errors={},sections=sections)
             if path=="/api/asin":
                 out.update(product=product,reused_segments=[],section_times={k:now() for k in sections})
                 self._save_evidence(asin,site,"real",out)
             else:
-                product["children"]=[p["asin"] for p in normalize_search_products(sections["product_variations"])]
+                product["children"]=[p["asin"] for p in normalize_sorftime_products(sections["product_variations"])]
                 product["variants"]=len(product["children"]) or product.get("variants")
                 out.update(detail=product,unavailable_note="空值表示未取得")
                 with closing(db()) as conn,conn:

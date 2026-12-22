@@ -60,6 +60,11 @@ def age_seconds(stamp):
 
 
 def post_filter(products, f):
+    kept, removed = post_filter_detailed(products, f)
+    return kept, len(removed)
+
+
+def post_filter_detailed(products, f):
     """A requested constraint needs actual evidence; unknown is not a match."""
     rules = [("price","price_min","price_max"), ("monthly_sales","sales_min","sales_max"),
              ("rating","rating_min",None), ("listing_days",None,"listing_days_max")]
@@ -68,34 +73,55 @@ def post_filter(products, f):
     tier = f.get("size_tier")
     max_cm = float(f.get("size_max_cm") or tier) if tier else None
     max_kg = float(f["size_max_kg"]) if f.get("size_max_kg") else None
-    kept, seen = [], set()
+    kept, seen, removed = [], set(), []
+    fields = {"price":("price","售价"),"monthly_sales":("sales","月销"),
+              "rating":("rating","评分"),"listing_days":("days","上架天数")}
     for p in products:
-        if p["asin"] in excludes or str(p.get("brand") or "").strip().casefold() in brands:
-            continue
-        ok = True
+        reasons = []
+        def reject(code,label):
+            reasons.append(dict(code=code,label=label))
+        if p["asin"] in excludes:
+            reject("exclude_asin","已排除 ASIN")
+        if str(p.get("brand") or "").strip().casefold() in brands:
+            reject("exclude_brand","已排除品牌")
         for key, lo_key, hi_key in rules:
             val, lo, hi = p.get(key), f.get(lo_key), f.get(hi_key)
-            if lo not in (None,"") and (val is None or val<float(lo)):
-                ok = False
-            if hi not in (None,"") and (val is None or val>float(hi)):
-                ok = False
+            code,label = fields[key]
+            if lo in (None,"") and hi in (None,""):
+                continue
+            if val is None:
+                reject(code+"_missing","缺少"+label)
+            elif lo not in (None,"") and val<float(lo):
+                reject(code+"_min",f"{label}低于 {lo}")
+            elif hi not in (None,"") and val>float(hi):
+                reject(code+"_max",f"{label}高于 {hi}")
         if f.get("traffic"):
             pct = p.get("organic_ratio")
-            if pct is None or (pct>=50) != (f["traffic"]=="organic"):
-                ok = False
+            if pct is None:
+                reject("traffic_missing","缺少自然流量占比")
+            elif (pct>=50) != (f["traffic"]=="organic"):
+                reject("traffic_mismatch","流量结构不符")
         if max_cm is not None:
             dims = parse_dimensions(p.get("dimensions"))
-            if not dims or max(dims)>max_cm:
-                ok = False
+            if not dims:
+                reject("size_missing","缺少有效尺寸")
+            elif max(dims)>max_cm:
+                reject("size_max",f"最长边超过 {max_cm:g} cm")
         if max_kg is not None:
             weight = parse_weight_kg(p.get("weight"))
-            if weight is None or weight>max_kg:
-                ok = False
+            if weight is None:
+                reject("weight_missing","缺少有效重量")
+            elif weight>max_kg:
+                reject("weight_max",f"重量超过 {max_kg:g} kg")
         family = p.get("parent_asin") or p["asin"]
-        if ok and family not in seen:
+        if family in seen:
+            reject("parent_dedupe","已保留同父体商品")
+        if reasons:
+            removed.append(dict(product=p,reasons=reasons))
+        else:
             seen.add(family)
             kept.append(p)
-    return kept, len(products)-len(kept)
+    return kept, removed
 
 
 def aggregate_category(products, name, site="US"):

@@ -15,7 +15,7 @@ SITE_KEYS = ("amz_site","site","keyword_support_site","amz_seller_site")
 SORFTIME_PRICE_VERSION = "2026-12-22-v1"
 # Server-side estimate snapshot, not an assertion about the supplier's final bill.
 PRICES = {
-    "common_usage_query":0, "product_search":5, "potential_product":5,
+    "common_usage_query":0, "category_tree":20, "product_search":5, "potential_product":5,
     "category_low_price_search":5, "category_low_price_products":5,
     "category_name_search":5, "category_trend":5, "category_products":5,
     "consumer_demand_search":2, "consumer_demand_market_search":5,
@@ -25,7 +25,7 @@ PRICES = {
     "product_sp_ad_structure":2, "product_reviews":2, "product_customers_say":2,
     "patent_search_from_keyword":60, "patent_request":150, "patent_search_from_image":450,
 }
-EXCLUSIVE = {"/api/sorftime/potential","/api/sorftime/low-price","/api/sorftime/demand",
+EXCLUSIVE = {"/api/categories/tree/sync","/api/sorftime/potential","/api/sorftime/low-price","/api/sorftime/demand",
              "/api/voc/fetch","/api/compliance/patent-search"}
 SHARED = {"/api/search","/api/category-search","/api/category-trend","/api/asin","/api/detail"}
 PATENTS = {"keyword":"patent_search_from_keyword","detail":"patent_request","image":"patent_search_from_image"}
@@ -205,7 +205,10 @@ def plan(path,d):
         raise ValueError("筛选条件无效，站点应单独传入")
     values={**d,**filters}
     mode=d.get("mode")
-    if path=="/api/search":
+    if path=="/api/categories/tree/sync":
+        tools=["category_tree"]
+        values={}
+    elif path=="/api/search":
         tools=["product_search"]
         for old,new in (("price_min","price_range_min"),("price_max","price_range_max"),
                         ("sales_min","month_sale_volume_range_min"),("sales_max","month_sale_volume_range_max"),
@@ -349,3 +352,31 @@ class Client:
             return valid.number(data["credit_left"],"可用点数",required=True)
         except (ValueError,KeyError,TypeError):
             raise ServiceError("Sorftime 未返回有效余额") from None
+
+
+def first_image(node):
+    if isinstance(node,dict):
+        images=node.get("main_image")
+        if isinstance(images,list):
+            images=images[0] if images else ""
+        if isinstance(images,str) and images:
+            return images
+        node=list(node.values())
+    if isinstance(node,list):
+        for item in node:
+            found=first_image(item)
+            if found:
+                return found
+    return ""
+
+
+def clean_business(value):
+    """Never retain reviewer profile metadata in evidence, caches or ledger responses."""
+    if isinstance(value,list):
+        return [clean_business(x) for x in value]
+    if isinstance(value,dict):
+        return {k:clean_business(v) for k,v in value.items()
+                if not re.match(r"(?i)^(consumer(?!_demand)|reviewer|profile|user_?(name|id|url)|avatar|email|author)",k)}
+    if value in (-1,-9999) or (isinstance(value,str) and re.fullmatch(r"-(1|9999)(\.0+)?",value.strip())):
+        return None
+    return value

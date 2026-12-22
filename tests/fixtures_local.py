@@ -125,3 +125,18 @@ class LocalInstance:
         return blob if raw else json.loads(blob)
 
 
+
+
+# Sanitized field-evidence shapes. Only synthetic child nodes, identities and content.
+SF_SEARCH=dict(asin=A,parent_asin=B,price=25.52,list_price=0.0,coupon=0.0,
+               monthly_sales_volume=275160,monthly_sales_amount=7022083.2,yearly_sales_volume=1494819,
+               ratings=4.8,rating_count=44757,has_brand_store=True,online_date="2022-05-19",
+               category=["Health & Household","hpc"],subcategory_rank=47,main_image="sample")
+SF_DETAIL=dict(asin=A,star_rating=4.6,review_count=2000,price=20,platform_fee=3,weight_g=16552.0,
+               package_size_cm=["57.40,47.24,26.54"],sub_category=[["Sample","fixture","5","20261222"]],
+               is_fba=True,coupon=-15,monthly_sales_volume=-1,monthly_sales_amount="-9999")
+SF_REVIEW=dict(variant_attribute="Size=70inch;Color=Beige",review_date="20260523",star_rating=3.0,
+               title="Sample review",content="Assembly instructions were missing",variant_asin=B,
+               is_vp=True,helpful=0)
+SF_TREE=[dict(category_name="Electronics",node_id="electronics",
+              children=[dict(category_name="Fixture child",node_id="999fixture")])]

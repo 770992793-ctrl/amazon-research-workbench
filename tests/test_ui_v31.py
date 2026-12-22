@@ -123,6 +123,7 @@ def run_suite():
             load_tokens=xy_fake.entries,
             get_sorftime=fake_sf_get,
         ), patch.object(app.sorftime, "configure", side_effect=fake_sf_configure), \
+           patch.object(app.ai_cli, "locate", return_value=None), \
            patch.object(app.ai_cli.Engines, "status", mock_cli_status), \
            patch.object(app.ai_cli.Engines, "canary", mock_cli_canary), \
            patch.object(app.ai_cli.Engines, "run", mock_cli_run), \

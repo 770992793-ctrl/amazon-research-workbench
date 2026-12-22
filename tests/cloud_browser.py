@@ -54,6 +54,7 @@ def deployed():
             for entry in (ROOT/sub).iterdir():
                 if entry.is_file() and entry.suffix in {".py",".js",".css",".html"}:
                     shutil.copyfile(entry,root/sub/entry.name)
+        shutil.copyfile(ROOT/"workbench"/"amazon_categories.json",root/"workbench"/"amazon_categories.json")
         shutil.copyfile(ROOT/"workbench"/"sorftime_core_schemas.json",root/"workbench"/"sorftime_core_schemas.json")
         shutil.copyfile(ROOT/"tests"/"browser_guard.py",root/"browser_guard.py")
         port_args=["--no-browser","--port","0"]

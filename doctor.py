@@ -17,9 +17,9 @@ def main():
         sys.path.insert(0,str(root/"tests"))
         import offline
         offline.activate()
-    modules = "sorftime ai_cli backup catalog compliance domain http_guard import_hub ledger market security skill_library storage validation voc"
-    names = ["app.py","start.bat","workbench/sorftime_core_schemas.json"] + ["workbench/"+m+".py" for m in modules.split()]
-    names += ["static/"+n for n in "index.html app.js widgets.js barriers.js discovery.js style.css".split()]
+    modules = "version ed25519_verify updater categories sorftime ai_cli backup catalog compliance domain http_guard import_hub ledger market security skill_library storage validation voc"
+    names = ["app.py","start.bat","workbench/amazon_categories.json","workbench/sorftime_core_schemas.json"] + ["workbench/"+m+".py" for m in modules.split()]
+    names += ["static/"+n for n in "index.html views.js app.js widgets.js barriers.js discovery.js style.css".split()]
     bad = [n for n in names if not (root/n).is_file() or not (root/n).stat().st_size]
     if bad:
         print("文件缺失或为空：",", ".join(bad))

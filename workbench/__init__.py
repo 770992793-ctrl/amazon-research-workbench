@@ -9,5 +9,5 @@ Stdlib only, Python 3.9+.  Submodules:
 """
 from . import http_guard, ledger, security, storage
 
-__version__ = "3.1.0"
+from .version import APP_VERSION as __version__
 __all__ = ["security", "ledger", "storage", "http_guard", "__version__"]

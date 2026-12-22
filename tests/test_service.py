@@ -831,6 +831,87 @@ class ContractTests(unittest.TestCase):
 
 
 
+class Models32(unittest.TestCase):
+    def test_catalog_discovery_and_flags(self):
+        cli=ai_cli.Engines()
+        with patch.object(ai_cli,"locate",return_value=__file__),patch.object(subprocess,"Popen") as popen:
+            child=popen.return_value
+            child.returncode=0
+            child.communicate.return_value=(b"Currently supported: (hy4flash-free, test:id, --bad)",b"")
+            info=cli.models("codebuddy")
+            self.assertEqual([m["free"] for m in info["models"]],[True,False])
+            self.assertEqual(popen.call_args.args[0],[__file__,"--help"])
+            self.assertEqual(child.communicate.call_args.kwargs["timeout"],15)
+            self.assertFalse(popen.call_args.kwargs["shell"])
+            self.assertLessEqual(set(popen.call_args.kwargs["env"]),set(ai_cli.ENV)|{"TEMP","TMP","TMPDIR"})
+            child.communicate.return_value=(b"ok",b"")
+            self.assertEqual(cli.run("codebuddy","x","test:id")["text"],"ok")
+            self.assertEqual(popen.call_args.args[0][-4:],["--tools","","--model","test:id"])
+            for key in ("invalid","--bad","a b","a\n","a"*81,"x;a"):
+                with self.assertRaises(ValueError):
+                    cli.run("codebuddy","x",key)
+            child.communicate.return_value=(b"v2\tFast Model\n--unsafe\tBad",b"")
+            self.assertEqual(cli.models("agy")["models"][0]["label"],"Fast Model")
+            self.assertEqual(popen.call_args.args[0],[__file__,"models"])
+            self.assertEqual(child.communicate.call_args.kwargs["timeout"],25)
+            self.assertIn("--model",ai_cli.argv("agy","binary","v2","out"))
+            self.assertEqual(ai_cli.argv("codex","binary","v2","out")[-5:],["-m","v2","-o","out","-"])
+
+    def test_model_bound_gate_and_clean_answer(self):
+        with tempfile.TemporaryDirectory() as home,patch.object(Path,"home",return_value=Path(home)), \
+                patch.object(ai_cli,"locate",return_value=__file__):
+            for engine in ("agy","codex"):
+                cli=ai_cli.Engines()
+                with patch.object(cli,"_invoke",return_value="SAFE") as run:
+                    self.assertTrue(cli.canary(engine,"a")["enabled"])
+                    self.assertEqual(run.call_args.kwargs["model"],"a")
+                    self.assertTrue(cli.run(engine,"x","b")["degraded"])
+                    self.assertEqual(ai_cli.clean_answer("结论：<UNTR\u200bUSTED_abc123>正文</untr\u202eusted_abc123>"),"结论：正文")
+                    self.assertTrue(cli.run(engine,"x")["degraded"])
+                    run.return_value="<untr<UNTRUSTED_aa>usted_bb>结论</UNTRUSTED_aa> password=TESTVALUE"
+                    self.assertEqual(cli.run(engine,"x","a")["text"],"结论 "+ai_cli.MASK)
+                    with patch.dict(ai_cli.FLAGS,{engine:["other"]}):
+                        self.assertTrue(cli.run(engine,"x","a")["degraded"])
+
+    def test_codex_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp,patch.object(ai_cli,"locate",return_value=__file__):
+            base=Path(tmp)
+            home=base/"home"
+            folder=home/".codex"
+            folder.mkdir(parents=True)
+            config=folder/"config.toml"
+            cache=folder/"models_cache.json"
+            cache.write_text(json.dumps({"models":[dict(visibility="list",slug="valid",secret="forbidden"),
+                                                   dict(visibility="hide",slug="forbidden")]}))
+            config.write_text('model = "valid" # allowed\nsecret="forbidden"\n[credentials]\nmodel="forbidden"')
+            cli=ai_cli.Engines()
+            with patch.object(Path,"home",return_value=home),patch.dict(os.environ,CODEX_HOME=str(folder)):
+                info=cli.models("codex")
+                self.assertEqual((info["default_model"],info["models"][0]["id"]),("valid","valid"))
+                self.assertNotIn("forbidden",str(info))
+                for invalid in ('[private]\nmodel="forbidden"', 'model="forbidden";bad', 'model="-bad"',
+                                'model="forbidden"\n'+'a'*(1<<20)):
+                    config.write_text(invalid)
+                    self.assertIsNone(cli.models("codex",True)["default_model"])
+                cache.write_bytes(b" "*(5<<20)+b"{}")
+                self.assertFalse(cli.models("codex",True)["models"])
+                config.unlink()
+                target=base/"fixture"
+                target.write_text('model="forbidden"')
+                try:
+                    config.symlink_to(target)
+                except OSError:
+                    os.link(target,config)
+                self.assertIsNone(cli.models("codex",True)["default_model"])
+                for outside in (base,home,home/".."/"home"):
+                    with patch.dict(os.environ,CODEX_HOME=str(outside)):
+                        with self.assertRaises(ValueError):
+                            ai_cli.codex_home()
+                with patch.object(Path,"lstat",return_value=Mock(st_mode=0o120777,st_file_attributes=0x400)):
+                    with self.assertRaises(ValueError):
+                        ai_cli.codex_home()
+
+
 class Integration31(unittest.TestCase):
     def setUp(self):
         self.local=LocalInstance().__enter__()
@@ -851,6 +932,171 @@ class Integration31(unittest.TestCase):
         self.assertTrue(q["needs_confirmation"])
         return dict(**body,confirm=True,request_id=str(uuid.uuid4()),confirm_token=q["confirm_token"],
                     max_credits=q["estimated_cost_num"])
+
+    def test_v32_new_routes_and_no_side_effects(self):
+        with patch.object(app.updater,"download",side_effect=AssertionError) as fetch:
+            self.assertEqual(self.r("/api/app/update/check?force=1")["status"],"unsupported")
+            self.assertEqual(self.r("/api/app/update/install",dict(confirm=True))["status"],"unsupported")
+            self.r("/api/app/update/install",dict(confirm=True),headers={"X-CSRF-Token":"wrong"},status=403)
+            fetch.assert_not_called()
+        for engine in ai_cli.GUIDES:
+            info=self.r("/api/ai/cli/models?engine="+engine)
+            self.assertEqual((info["installed"],info["models"]),(False,[]))
+        self.assertEqual(self.r("/api/categories/tree/sync",dict(site="US"))["actual_cost"],0)
+        for site in "US UK DE FR IT ES JP CA AU MX IN AE BR SA".split():
+            for term in ("elect","%E7%94%B5%E5%AD%90"):
+                result=self.r("/api/categories/tree?site="+site+"&q="+term)
+                self.assertEqual(result["actual_cost"],0)
+                item=result["options"][0]
+                self.assertEqual((item["name"],item["zh"],item["confirmed"]),("Electronics","电子产品",site=="US"))
+        self.assertFalse(self.r("/api/categories/tree?q="+"z"*101)["options"])
+
+    def test_model_flight_and_api_canary(self):
+        started,unlock=threading.Event(),threading.Event()
+        def hold(*a,**kw):
+            started.set()
+            unlock.wait(8)
+            return "abc\tTest"
+        with patch.object(ai_cli,"locate",return_value=__file__), \
+                patch.object(self.server.cli,"_invoke",side_effect=hold) as invoke,ThreadPoolExecutor(6) as pool:
+            futures=[pool.submit(self.r,"/api/ai/cli/models?engine=agy") for _ in range(5)]
+            try:
+                self.assertTrue(started.wait(3))
+                self.assertEqual(pool.submit(self.r,"/api/status").result(timeout=3)["mode"],"demo")
+            finally:
+                unlock.set()
+            self.assertEqual(sum(f.result()["cached"] for f in futures),4)
+            self.assertEqual(invoke.call_count,1)
+            invoke.side_effect=None
+            invoke.return_value="SAFE"
+            with patch.object(Path,"home",return_value=app.BASE):
+                self.assertTrue(self.r("/api/ai/cli/canary",dict(engine="agy",model="abc"))["enabled"])
+            self.r("/api/ai/cli/canary",dict(engine="agy",model="bad"),status=400)
+
+    def test_category_sync_mapping_and_confirmation(self):
+        from fixtures_local import SF_TREE
+        self.provider(xy=True)
+        path="/api/categories/tree/sync"
+        orig=self.sf.call_tool
+        def call(name,args,estimated_cost):
+            cost=estimated_cost
+            if name=="category_tree":
+                self.assertEqual((args,cost),({"amz_site":"US"},20))
+                return SF_TREE,{"label":"mock"}
+            return orig(name,args,cost)
+        self.sf.call_tool=call
+        q=self.confirm(path,site="US")
+        self.assertEqual(q["max_credits"],20)
+        self.assertFalse((app.BASE/app.categories.CACHE).exists())
+        self.assertEqual(self.r(path,q)["count"],2)
+        self.assertEqual(self.r("/api/categories/tree?parent_id=electronics")["options"][0]["id"],"999fixture")
+        args=dict(site="US",category_id="electronics",category_origin="tree",source="xydc")
+        for route in ("/api/search","/api/category-trend"):
+            self.r(route,args,status=400)
+        self.assertFalse(self.xy.calls)
+        self.r("/api/search",dict(args,site="DE",source="sorftime"),status=400)
+        with closing(app.db()) as db,db:
+            db.execute("INSERT INTO category_cache VALUES(?,?,?,?)",("US","el",json.dumps([dict(id="xy7",name="Electronics")]),app.now()))
+        result=self.r("/api/search",self.confirm("/api/search",**args))
+        self.assertTrue(result["products"])
+        self.assertEqual(self.xy.calls[0][1]["filters"]["categoryIds"],["xy7"])
+
+    def test_filters_detailed_and_snapshot(self):
+        f=dict(exclude_asins=A,exclude_brands="demo",price_min=1,price_max=2,sales_min=1,sales_max=2,
+               rating_min=4,listing_days_max=30,traffic="organic",size_tier="custom",size_max_cm=5,size_max_kg=1)
+        good=dict(asin=B,price=1,monthly_sales=1,rating=5,listing_days=20,organic_ratio=60,dimensions="3 x 2 x 1 cm",weight="1 kg")
+        products=[dict(asin=A,brand="Demo"),dict(good,price=0,monthly_sales=0,rating=3,listing_days=31,organic_ratio=10,
+                  dimensions="10 x 5 x 1 cm",weight="2 kg"),dict(good,price=3,monthly_sales=3),good,good]
+        keep,removed=market.post_filter_detailed(products,f)
+        self.assertEqual(keep,[good])
+        self.assertEqual({r["code"] for item in removed for r in item["reasons"]},set(
+            "exclude_asin exclude_brand price_missing price_min price_max sales_missing sales_min sales_max rating_missing rating_min days_missing days_max traffic_missing traffic_mismatch size_missing size_max weight_missing weight_max parent_dedupe".split()))
+        self.assertEqual(len(app.filtered_payload(removed*200)["filtered_items"]),500)
+        self.assertEqual(app.filtered_payload(removed*200)["filtered_total"],800)
+        self.provider(xy=True)
+        args=dict(source="xydc",price_min=100,include_filtered=True)
+        first=self.r("/api/search",self.confirm("/api/search",**args))
+        self.assertEqual((first["count"],first["filtered_total"]),(0,2))
+        self.assertEqual(self.r("/api/search",args)["filtered_items"],first["filtered_items"])
+        row=self.r("/api/history?kind=search")["history"][0]
+        self.assertEqual(self.r("/api/history/item?id="+str(row["id"]))["payload"]["filtered_items"],first["filtered_items"])
+
+    def test_ambiguous_old_review_and_distinct_dates(self):
+        row=dict(site="US",asin=A,title="sample",body="same text",date="20260523")
+        with closing(app.db()) as db,db:
+            for day in ("20260523","20260524"):
+                db.execute("INSERT INTO voc_reviews(asin,site,title,body,review_date,source,fingerprint) VALUES(?,?,?,?,?,?,?)",
+                           (A,"US",row["title"],row["body"],day,"sorftime",app.voc._fingerprint(dict(row,date=day))))
+        variants=[dict(row,date="2026-05-23",variant="a",rating=3),dict(row,date="2026-05-23",variant="b",rating=5)]
+        def analyze(rows):
+            return self.r("/api/voc/analyze",dict(asin=A,site="US",source="sorftime",reviews=rows))
+        result=analyze(variants)
+        self.assertIn("身份不唯一",result["warning"])
+        self.assertEqual(result["inserted"],0)
+        with closing(app.db()) as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT rating FROM voc_reviews")],[None,None])
+        self.assertEqual(analyze(variants[:1])["inserted"],0)
+        self.assertEqual(analyze(variants[:1])["inserted"],0)
+        with closing(app.db()) as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT rating FROM voc_reviews ORDER BY id")],[3,None])
+
+    def test_legacy_sorftime_snapshot_repaired_without_spend(self):
+        from fixtures_local import SF_DETAIL
+        self.provider()
+        row=dict(provider="sorftime",asin=A,site="US",product=dict(rating=None),sections=dict(
+            product_detail=dict(SF_DETAIL,weight_g=800,online_date="20230405",consumer_name="should_not_escape"),
+            product_content=dict(main_image=["fallback"])))
+        with closing(app.db()) as db,db:
+            db.execute("INSERT INTO evidence(asin,site,mode,payload_json,created_at) VALUES(?,?,?,?,?)",
+                       (A,"US","real",json.dumps(row),app.now()))
+        r=self.r("/api/asin",dict(asin=A,site="US",source="sorftime"))
+        p=r["product"]
+        self.assertEqual((r["cached"],r["actual_cost"],p["rating"],p["weight"],p["listing_date"],p["image"]),
+                         (True,0,4.6,"800 g","2023-04-05","fallback"))
+        self.assertGreater(p["listing_days"],0)
+        self.assertNotIn("should_not_escape",str(r))
+        self.assertNotIn("should_not_escape",str(self.r("/api/evidence?asin="+A)))
+
+    def test_real_shapes_and_old_review_upsert(self):
+        from fixtures_local import SF_REVIEW,SF_SEARCH,SF_DETAIL
+        self.provider()
+        secret="REDACTED_TEST_ONLY"
+        def call(name,args,estimated_cost):
+            cost=estimated_cost
+            v={"product_search":{"data":[SF_SEARCH]},"product_detail":SF_DETAIL,
+               "product_content":{"main_image":["placeholder"]},"product_reviews":[SF_REVIEW]}.get(name,{})
+            if isinstance(v,list):
+                v=[dict(x,consumer_name=secret,profile_url=secret) for x in v]
+            else:
+                v=dict(v,consumer_name=secret)
+            return v,{"label":"fixture"}
+        self.sf.call_tool=call
+        q=self.r("/api/search",self.confirm("/api/search",traffic="organic"))
+        p=q["filtered_items"][0]["product"]
+        self.assertEqual((p["rating"],p["reviews"],p["monthly_sales"],p["list_price"],p["coupon"]),(4.8,44757,275160,0,0))
+        self.assertEqual((p["annual_sales"],p["monthly_revenue"],p["has_store"]),(1494819,7022083.2,True))
+        self.assertGreater(p["listing_days"],0)
+        item=self.r("/api/asin",self.confirm("/api/asin",asin=A))["product"]
+        self.assertEqual((item["rating"],item["reviews"],item["weight"],item["dimensions"],item["commission_pct"],item["bsr_small"]),
+                         (4.6,2000,"16.55 kg","57.40 x 47.24 x 26.54 cm",15,5))
+        self.assertEqual((item["fulfillment"],item["coupon"],item["image"],item["monthly_sales"],item["monthly_revenue"]),
+                         ("FBA",-15,"placeholder",None,None))
+        review=app.voc.sorftime_reviews([dict(SF_REVIEW,star_rating="3.0 out of 5 stars")],A)[0]
+        self.assertEqual((review["rating"],review["date"],review["helpful"],review["variant"]),(3,"2026-05-23",0,SF_REVIEW["variant_attribute"]))
+        old=dict(asin=A,site="US",title=SF_REVIEW["title"],body=SF_REVIEW["content"],date="20260523")
+        with closing(app.db()) as db,db:
+            db.execute("INSERT INTO voc_reviews(asin,site,title,body,review_date,source,fingerprint) VALUES(?,?,?,?,?,?,?)",
+                       (A,"US",old["title"],old["body"],old["date"],"sorftime",app.voc._fingerprint(old)))
+        path="/api/voc/fetch"
+        for star in (3,3,5):
+            with patch.dict(SF_REVIEW,star_rating=star):
+                result=self.r(path,self.confirm(path,asin=A))
+                self.assertEqual(result["inserted"],0)
+                self.assertNotIn(secret,str(result))
+        with closing(app.db()) as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT rating FROM voc_reviews")],[3])
+            self.assertNotIn(secret,"".join(db.iterdump()))
+        self.assertNotIn(secret,str(self.r("/api/backup")))
 
     def test_demo_routes_and_cli_status(self):
         self.assertEqual(self.r("/api/status")["provider_mode"],"demo")

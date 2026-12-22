@@ -303,6 +303,7 @@ mobileNav.addEventListener("change",revealMobileFilters);
 const onError=err=>{if(!isAbort(err))toast(err.message);};
 
 function updateFiltersUI(){
+  trafficHint();
   const site=$("f-site").value;
   $("price-label").querySelector("em").textContent=currency(site);
   $("market-icon").innerHTML=site==="US"?`<svg viewBox="0 0 24 16" aria-hidden="true">
@@ -409,7 +410,7 @@ $("save-preset").onclick=()=>{
 $("btn-search").onclick=e=>busy(e.currentTarget,async()=>{
   if(!filtersValid())return;
   const filters=readFilters(); started=true;
-  const data=await paidCall("/api/search",filters);
+  const data=await paidCall("/api/search",{...filters,include_filtered:true});
   if(!data)return;
   showSearchResults({...data,filters});
   if(JSON.stringify(readFilters())!==JSON.stringify(filters))toast("已显示提交时的结果，新条件尚未查询");
@@ -419,6 +420,7 @@ $("btn-search").onclick=e=>busy(e.currentTarget,async()=>{
 function showSearchResults(data){
   barrierView.batch();
   started=true; searchMeta=data;
+  prepareFiltered(data);
   const site=data.filters?.site||data.site||data.products?.[0]?.site||"US";
   const demo=data.mode==="demo";
   searchProducts=(data.products||[]).map(p=>({...p,site:data.filters?.site||p.site||site,
@@ -453,7 +455,7 @@ function showSearchResults(data){
   if(data.saved_at) parts.push(data.saved_at.slice(0,16));
   if(data.cached)parts.push("未扣费");
   else if(has(data.actual_cost))parts.push(num(data.actual_cost)+" "+billingUnit(data));
-  if(data.filtered_out)parts.push("已过滤 "+data.filtered_out);
+  if(data.filtered_out&&!data.filtered_items)parts.push("已过滤 "+data.filtered_out);
   $("search-meta").textContent=parts.join(" · ");
   $("hide-example").classList.toggle("hidden",!data.example);
   $("result-actions").classList.toggle("hidden",!searchProducts.length);
@@ -461,6 +463,7 @@ function showSearchResults(data){
   renderResults();renderCompare();
 }
 function showStart(){
+  prepareFiltered({});
   barrierView.batch();
   localRules=[];showLocalRules();searchProducts=[];dataIndex.clear();selection.clear();visibleRows=[];sortedCache=null;statsKey=null;reflectDataMode();syncSelection();
   searchMeta={};viewMode="table";
@@ -589,7 +592,7 @@ function productCell(p){
   const label=p.isDemo?`<span class="prod-title" title="${esc(title)}">${esc(title)}</span>`:
     `<a class="prod-title" title="${esc(title)}" href="${amazonUrl(p.asin,p.site)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>`;
   return `<div class="product-line"><div class="image-well">${image}</div><div class="product-text">
-    ${label}<div class="subline">${asinLink(p.asin,p.site)}<span>${esc(p.brand||p.category||"")}</span></div>${barrierView.badge(p)}
+    ${label}${p.released?'<span class="tag real">已手动释放</span>':""}<div class="subline">${asinLink(p.asin,p.site)}<span>${esc(p.brand||p.category||"")}</span></div>${barrierView.badge(p)}
     </div></div>`;
 }
 document.addEventListener("error",e=>{
@@ -629,6 +632,10 @@ function renderResults(){
   if(!n){
     box.innerHTML=searchProducts.length?'<div class="empty">当前结果中没有匹配商品。<button class="text-btn" id="clear-local">清除本地筛选</button></div>':
       '<div class="empty">没有符合条件的商品。<button class="text-btn" id="relax-filters">调整搜索条件</button></div>';
+    if(!searchProducts.length&&filterBatch.items.length){
+      box.innerHTML='<div class="empty"><button id="empty-filtered" class="primary">已过滤 '+filterBatch.total+' 件商品 · 查看原因并释放</button></div>';
+      $("empty-filtered").onclick=openFiltered;
+    }
     if(searchProducts.length&&barrierView.active()&&!searchProducts.some(barrierView.passes)){
       box.innerHTML='<div class="empty">当前商品均被门槛条件隐藏。<button class="text-btn" id="inspect-blocked">查看排除明细</button> <button class="text-btn" id="remove-barriers">清空排除</button></div>';
       $("inspect-blocked").onclick=()=>barrierView.showReport();
@@ -797,6 +804,7 @@ setupShell();
 barrierView.init();
 if(!applyHashRoute())gotoPage("search",{hash:false});
 updateFiltersUI();
+let filterBatch={items:[],released:new Set(),total:0};
 const ready=loadStatus().catch(e=>{toast(e.message);$("mode-pill").textContent="连接失败";});
 if(currentPage!=="candidates")refreshCandCount();
 pollJobs();
@@ -855,4 +863,115 @@ function compareCaps(){
     refresh(++revision);
   };
   form.onsubmit=e=>{e.preventDefault();calculate(++revision,true);};
+}
+
+function trafficHint(){
+  const src=$("f-source").value,auto=src==="auto"&&(SORFTIME_ONLY_SITES.has($("f-site").value)||STATUS_DATA?.provider_mode==="sorftime");
+  $("traffic-warning").hidden=!$("f-traffic").value||!(src==="sorftime"||auto);
+}
+for(const k of ["f-source","f-traffic"])$(k).addEventListener("change",trafficHint);
+function prepareFiltered(data){
+  const items=(data.filtered_items||[]).slice(0,500);
+  filterBatch={items,released:new Set(),total:Math.max(data.filtered_total||0,items.length)};
+  updateFiltered();
+}
+function updateFiltered(){
+  const b=$("view-filtered"),n=filterBatch.released.size;
+  b.hidden=!filterBatch.total;
+  b.textContent=`查看已过滤 (${filterBatch.total-n})${n?" · 可撤销 "+n+" 件":""}`;
+  b.onclick=openFiltered;
+}
+function openFiltered(){
+  const {items,total,released}=filterBatch;
+  const labels=new Map();
+  for(const r of items)for(const x of r.reasons)labels.set(x.code,x.label);
+  showDialog("查看已过滤商品",`<p>本地释放与撤销均为 0 费用。深度分析、监控仍须单独确认。门槛排除规则仍生效。</p>
+    ${total>items.length?`<p class="redline">仅可操作前 ${items.length} 条，另 ${total-items.length} 条未载入，无法释放。</p>`:""}
+    <div class="actions"><select id="reason-choice" aria-label="过滤原因"><option value="">全部原因</option>${[...labels].map(([code,label])=>`<option value="${esc(code)}">${esc(label)}</option>`).join("")}</select>
+    <button class="primary" id="release-matching">一键释放当前筛选</button><button id="release-all">${total>items.length?"释放已载入商品":"全部释放"}</button>
+    <button id="undo-all">撤销全部释放</button></div><p id="release-info" role="status"></p><div id="filtered-rows"></div>`);
+  const matched=()=>items.filter(r=>!$("reason-choice").value||r.reasons.some(x=>x.code===$("reason-choice").value));
+  function draw(){
+    $("release-info").textContent=`已手动释放 ${released.size} 件 · 仍有 ${total-released.size} 件被过滤`;
+    $("undo-all").disabled=!released.size;
+    $("release-matching").disabled=!matched().some(x=>!released.has(x));
+    $("release-all").disabled=released.size===items.length;
+    $("filtered-rows").innerHTML=matched().map(r=>{
+      const p=r.product,img=safeImage(p.image);
+      return `<article class="filtered-line">${img?`<img src="${esc(img)}" loading="lazy" alt="">`:"<span>无图</span>"}
+       <div><b>${esc(p.title||p.asin)}</b><p>${esc(p.asin)} · ${money(p.price,p.site||searchMeta.site)} · 月销 ${num(p.monthly_sales)} · 评分 ${esc(fmt(p.rating))}</p>
+       ${r.reasons.map(x=>`<span class="term-chip bad">${esc(x.label)}</span>`).join("")}</div>
+       <button data-release="${items.indexOf(r)}">${released.has(r)?"撤销释放":"释放到列表"}</button></article>`;
+    }).join("");
+  }
+  function change(rows,on){
+    for(const row of rows){
+      const p=row.product;
+      if(on&&!released.has(row)){
+        const item={...p,site:p.site||searchMeta.site||searchMeta.filters?.site||"US",released:true,isDemo:searchMeta.mode==="demo"||synthetic(p.asin)};
+        if(dataIndex.has(dataKey(item)))continue;
+        released.add(row);searchProducts.push(item);dataIndex.set(dataKey(item),item);
+      }else if(!on&&released.delete(row)){
+        searchProducts=searchProducts.filter(x=>{
+          if(x.released&&x.asin===p.asin){dataIndex.delete(dataKey(x));return false;}
+          return true;
+        });
+      }
+    }
+    statsKey=null;sortedCache=null;selection.clear();pageNo=1;
+    $("result-actions").classList.toggle("hidden",!searchProducts.length);
+    updateFiltered();renderResults();renderCompare();draw();
+  }
+  $("reason-choice").onchange=draw;
+  $("release-all").onclick=()=>change(items,true);
+  $("release-matching").onclick=()=>change(matched(),true);
+  $("undo-all").onclick=()=>change(items,false);
+  $("filtered-rows").onclick=e=>{
+    const b=e.target.closest("[data-release]");if(!b)return;
+    const row=items[Number(b.dataset.release)];change([row],!released.has(row));
+  };
+  draw();
+}
+
+for(const p of ["f","t"]){
+  const site=$(p+"-site"),field=$(p+"-cat-q"),box=$(p+"-tree"),search=$(p==="f"?"btn-cat-search":"btn-trend-cat-search");
+  let revision=0;
+  function close(){revision++;box.hidden=true;}
+  async function show(parent="",reset=false){
+    const seq=++revision,code=site.value;
+    const q=parent||reset?"":field.value;
+    const r=await api("/api/categories/tree?"+new URLSearchParams({site:code,q,parent_id:parent}));
+    if(seq!==revision||code!==site.value)return;
+    box.hidden=false;
+    box.innerHTML=`<div class="actions"><button type="button" data-sync>同步本站点完整类目树（Sorftime）</button><button type="button" data-close>收起</button></div>
+      <p class="hint">本地选择免费 · 西柚需匹配同名缓存。${esc(r.warning)}</p>
+      ${parent?'<button type="button" data-back>返回顶级类目</button>':""}<div class="dept-options">${r.options.map((item,i)=>
+        `<div><button type="button" data-pick="${i}">${esc(item.zh||item.name)}<small>${esc(item.path)}${item.confirmed?"":" · 待映射"}</small></button>
+        ${item.has_children?`<button type="button" data-child="${i}">下一级</button>`:""}</div>`).join("")||"未找到，试试在线搜类目"}</div>`;
+    box.onclick=e=>{
+      const b=e.target.closest("button");if(!b)return;
+      if(b.hasAttribute("data-sync"))return busy(b,async()=>{
+        const response=await paidCall("/api/categories/tree/sync",{site:code,source:"sorftime"});
+        if(response&&code===site.value){toast(response.message);await show();}
+      }).catch(()=>{});
+      if(b.hasAttribute("data-close"))return close();
+      if(b.hasAttribute("data-back"))return show("",true);
+      if(b.dataset.child)return show(r.options[b.dataset.child].id);
+      if(!b.dataset.pick)return;
+      const choice={...r.options[b.dataset.pick],origin:"tree"};
+      field.value=choice.name;
+      if(p==="f"){chosenCategory=choice;renderChosenCategory();}
+      else{trendCategory=choice;renderTrendChosen();}
+      if(!choice.confirmed)toast("仅选择了搜索标签，请同步或在线搜类目");
+      close();
+    };
+  }
+  site.addEventListener("change",()=>{field.value="";close();});
+  field.addEventListener("input",()=>{
+    if(p==="f"){chosenCategory=null;renderChosenCategory();}else{trendCategory=null;renderTrendChosen();}
+    show().catch(onError);
+  });
+  field.addEventListener("focus",()=>show().catch(onError));
+  field.addEventListener("click",()=>show().catch(onError));
+  search.addEventListener("click",close);
 }
