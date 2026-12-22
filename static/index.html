@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="csrf-token" content="__WORKBENCH_CSRF__">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>亚马逊选品工作台 · v3.1</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23365df6' d='M16 1l14 8v15l-14 7L2 24V9z'/%3E%3Cpath stroke='white' fill='none' stroke-width='2' d='M4 10l12 6 12-6M16 16v13'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="nav-shade" class="hidden"></div>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true">
+        <path fill="#729dff" d="M22 1 41 11 22 21 3 11z"/>
+        <path fill="#2d67ff" d="M3 14 20.5 23.4V43L3 33z"/>
+        <path fill="#4b89ff" d="M41 14 23.5 23.4V43L41 33z"/>
+        <path fill="#b7ecff" d="M12 6.2 16 4l19 10.1v10l-4 2.3V16.2z"/>
+      </svg>
+      <div><strong>选品工作台</strong><small>AMAZON RESEARCH</small></div>
+    </div>
+    <nav id="main-nav" aria-label="工作台导航">
+      <div class="nav-group">选品研究</div>
+      <button class="nav active" data-page="search" data-tip="盲选发现" title="盲选发现"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="nav-label">盲选发现</span></button>
+      <button class="nav" data-page="candidates" data-tip="候选池" title="候选池"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg><span class="nav-label">候选池</span> <span id="cand-count" class="badge hidden"></span></button>
+      <button class="nav" data-page="asin" data-tip="深度分析" title="深度分析"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg><span class="nav-label">深度分析</span></button>
+      <button class="nav" data-page="trend" data-tip="类目趋势" title="类目趋势"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg><span class="nav-label">类目趋势</span></button>
+      <div class="nav-group">市场洞察</div>
+      <button class="nav" data-page="keywords" data-tip="词海供需" title="词海供需"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16M4 12h10M4 19h7M16 16l5 5M19 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0"/></svg><span class="nav-label">词海供需</span></button>
+      <button class="nav" data-page="voc" data-tip="VOC 痛点" title="VOC 痛点"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg><span class="nav-label">VOC 痛点</span></button>
+      <button class="nav" data-page="research" data-tip="证据研究" title="证据研究"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3"/></svg><span class="nav-label">证据研究</span></button>
+      <div class="nav-group">业务工具</div>
+      <button class="nav" data-page="sourcing" data-tip="1688 货源" title="1688 货源"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg><span class="nav-label">1688 货源</span></button>
+      <button class="nav" data-page="compliance" data-tip="合规门禁" title="合规门禁"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span class="nav-label">合规门禁</span></button>
+      <button class="nav" data-page="import" data-tip="四源导入" title="四源导入"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg><span class="nav-label">四源导入</span></button>
+      <button class="nav" data-page="skills" data-tip="Skill 工作台" title="Skill 工作台"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="M9 8h6M9 12h6"/></svg><span class="nav-label">Skill 工作台</span></button>
+      <div class="nav-group">工作记录</div>
+      <button class="nav" data-page="history" data-tip="查询历史" title="查询历史"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5M12 7v5l3 2"/></svg><span class="nav-label">查询历史</span></button>
+      <button class="nav" data-page="settings" data-tip="设置" title="设置"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg><span class="nav-label">设置</span></button>
+    </nav>
+    <div class="side-note"><i data-icon="shield"></i><div><b>选品工作台 · 3.1</b><small>双源本地工作台</small></div></div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div class="page-heading">
+        <button id="nav-toggle" class="icon-btn" aria-label="切换侧栏" title="切换侧栏" aria-controls="main-nav"><i data-icon="panel"></i></button>
+        <h1 id="page-title">盲选发现</h1><p id="page-sub"></p>
+      </div>
+      <div class="status-box">
+        <button class="source-state" id="source-settings" title="数据源与设置"><span id="mode-pill" class="pill">读取中</span><span id="token-pill" class="hidden"></span></button>
+        <span id="credits-pill" class="pill hidden"></span>
+        <button id="btn-jobs" aria-label="任务中心" class="ghost" type="button" aria-controls="job-drawer"><i data-icon="jobs"></i><span>任务中心</span><span id="jobs-count" class="badge">0</span></button>
+        <button id="help" class="icon-btn" title="使用说明与快捷键" aria-label="使用说明与快捷键"><i data-icon="help"></i></button>
+      </div>
+    </header>
+    <div id="demo-banner" class="banner hidden"><i data-icon="info"></i><span>当前为演示模式，搜索使用本地样例。</span><button id="setup-link" class="text-btn">配置数据源</button></div>
+    <section id="page-search" class="page">
+      <div class="card filters">
+        <div class="row-between wrap filter-caption">
+          <h2><i data-icon="sliders"></i>筛选条件</h2>
+          <div class="toolbar">
+            <select id="preset-select" class="preset" aria-label="应用筛选预设"><option value="">筛选预设</option></select>
+            <button class="ghost small" id="save-preset"><i data-icon="bookmark"></i>保存预设</button>
+            <button class="ghost small" id="reset-filters"><i data-icon="reset"></i>重置</button>
+            <button id="barrier-unfold" type="button" class="small hidden"><i data-icon="shield"></i>门槛排除<span id="barrier-fold-count"></span></button>
+            <button class="icon-btn" id="fold-filters" aria-label="收起筛选条件" title="收起筛选条件" aria-expanded="true" aria-controls="filter-body"><i data-icon="up"></i></button>
+          </div>
+        </div>
+        <div id="filter-body">
+          <div class="filter-grid">
+            <label class="site-select">站点<span class="input-icon"><span id="market-icon"></span><select id="f-site"><option value="US">美国 US</option><option value="UK">英国 UK</option><option value="DE">德国 DE</option><option value="CA">加拿大 CA</option><option value="JP">日本 JP</option><option value="FR">法国 FR</option><option value="IT">意大利 IT</option><option value="ES">西班牙 ES</option><option value="AU">澳大利亚 AU</option><option value="MX">墨西哥 MX</option><option value="IN">印度 IN</option><option value="AE">阿联酋 AE</option><option value="BR">巴西 BR</option><option value="SA">沙特 SA</option></select></span></label>
+            <label class="kw-field">关键词<span class="input-icon"><i data-icon="search"></i><input id="f-kw" placeholder="输入商品关键词" autocomplete="off"><kbd>/</kbd></span></label>
+            <div class="field"><span id="price-label">售价区间 <em>USD</em></span><div class="range"><input aria-label="最低售价" id="f-pmin" type="number" min="0" step="0.01" placeholder="最低"><b>–</b><input aria-label="最高售价" id="f-pmax" type="number" min="0" step="0.01" placeholder="最高"></div></div>
+            <div class="field"><span>月销量区间</span><div class="range"><input aria-label="月销量最小值" id="f-smin" type="number" min="0" placeholder="最少"><b>–</b><input aria-label="月销量最大值" id="f-smax" type="number" min="0" placeholder="最多"></div></div>
+            <label>最低星级<span class="input-icon"><i data-icon="star"></i><input id="f-rating" type="number" step="0.1" min="0" max="5" placeholder="不限"></span></label>
+            <label>返回数量<input id="f-limit" type="number" value="20" min="1" max="100"></label>
+          </div>
+          <details class="advanced" id="f-advanced">
+            <summary>高级筛选</summary>
+            <div class="grid">
+              <label class="wide">类目名称<span class="input-action"><input id="f-cat-q" placeholder="如 Baby Products"><button id="btn-cat-search" type="button">搜类目</button></span></label>
+              <label>上架天数上限<input id="f-days" type="number" min="0" placeholder="不限"></label>
+              <label>流量结构<select id="f-traffic"><option value="">不限</option><option value="organic">自然流量为主</option><option value="ads">广告流量为主</option></select></label>
+              <label>尺寸限制<select id="f-size-tier">
+                <option value="">不限</option><option value="30">最长边 ≤ 30 cm</option>
+                <option value="45">最长边 ≤ 45 cm</option><option value="60">最长边 ≤ 60 cm</option><option value="custom">自定义</option></select></label>
+              <label id="f-size-cm-wrap" class="hidden">最长边上限 cm<input id="f-size-cm" min="0.1" type="number" step="0.1" placeholder="如 40"></label>
+              <label id="f-size-kg-wrap" class="hidden">重量上限 kg<input id="f-size-kg" type="number" min="0.01" step="0.01" placeholder="如 1.5"></label>
+              <label class="wide">排除品牌<input id="exclude-brands" placeholder="多个品牌用逗号分隔"></label>
+              <label class="wide">排除 ASIN<input id="exclude-asins" placeholder="多个 ASIN 用逗号分隔"></label>
+            </div>
+            <div id="chosen-cat"></div><div id="cat-options" class="cat-options"></div>
+          </details>
+          <section id="barrier-panel" aria-labelledby="barrier-title">
+            <div class="barrier-top">
+              <h3 id="barrier-title"><i data-icon="shield"></i>门槛排除</h3>
+              <div id="barrier-primary" class="barrier-group" role="group" aria-label="常用排除项"></div>
+              <button type="button" class="text-btn small" id="barrier-more" aria-controls="barrier-extra" aria-expanded="false">更多排除<span id="barrier-other-count"></span><i data-icon="down"></i></button>
+              <div class="barrier-quick">
+                <button type="button" id="barrier-usual" class="text-btn small" title="一次勾选玩具、带电和液体，保留其他选择">勾选常用三项</button>
+                <button type="button" id="barrier-clear" class="ghost small">清空排除</button>
+              </div>
+            </div>
+            <div id="barrier-extra" class="hidden">
+              <div id="barrier-options" class="barrier-group" role="group" aria-label="其他门槛"></div>
+              <div class="barrier-words">
+                <label for="barrier-word-input">自定义排除词</label>
+                <input type="text" maxlength="800" id="barrier-word-input" autocomplete="off" placeholder="如 ceramic、玻璃杯，多个词用逗号分隔">
+                <button type="button" class="small" id="barrier-word-add">添加</button>
+                <button type="button" class="small" id="barrier-all">勾选全部类别</button>
+              </div>
+              <div class="barrier-info">
+                <label class="checkline"><input type="checkbox" id="barrier-strict">同时隐藏待核实商品</label>
+                <span>在本机按商品属性、标题及类目初筛，选择会在当前浏览器记住。不会减少上游查询用量。</span>
+                <button type="button" class="text-btn small" id="barrier-guide">判定说明</button>
+              </div>
+            </div>
+            <div id="barrier-chosen" class="hidden"></div>
+          </section>
+          <div class="filter-footer">
+            <button id="more-filters" class="text-btn" aria-expanded="false" aria-controls="f-advanced">高级筛选<span id="extra-count"></span><i data-icon="down"></i></button>
+            <label class="inline-label">数据源<select id="f-source" aria-label="盲选数据源"><option value="auto">自动路由</option><option value="xydc">仅西柚</option><option value="sorftime">仅 Sorftime</option></select></label>
+            <label class="checkline"><input type="checkbox" id="f-force"> 强制刷新</label>
+            <span class="cost-note"><i data-icon="shield"></i><span id="cost-text">付费查询前需确认</span></span>
+            <button class="primary" id="btn-search"><i data-icon="search"></i>搜索商品</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="search-stats" class="stats"></div>
+      <div class="card results">
+        <div class="row-between wrap result-heading">
+          <div class="result-title"><h2>商品结果 <span id="result-count"></span></h2>
+            <span id="search-mode-tag" class="tag hidden"></span>
+            <span id="search-meta" class="hint"></span>
+            <button class="text-btn small hidden" id="hide-example">收起示例</button>
+          </div>
+          <div class="toolbar result-tools">
+            <button id="btn-compare-toggle" class="small"><i data-icon="compare"></i>对比篮 <span id="compare-count" class="count">0</span></button>
+            <button id="export-results" class="small"><i data-icon="download"></i>导出 CSV</button>
+            <div id="view-mode" class="segment"><button class="active" data-view="table" aria-pressed="true"><i data-icon="list"></i>列表</button><button data-view="plot" aria-pressed="false"><i data-icon="scatter"></i>分布图</button></div>
+          </div>
+        </div>
+        <div id="result-alerts" aria-live="polite"></div>
+        <div class="toolbar hidden" id="import-segments"></div>
+        <div id="barrier-summary" class="hidden">
+          <span id="barrier-stats" role="status" aria-live="polite"></span>
+          <button type="button" class="text-btn small" id="barrier-report">查看明细<i data-icon="next"></i></button>
+        </div>
+        <div id="result-actions" class="row-between wrap">
+          <div class="toolbar local-tools">
+            <label class="input-icon quick-find"><i data-icon="search"></i><input type="search" id="in-results" aria-label="在结果中搜索" placeholder="商品 / ASIN"></label>
+            <select id="focus-filter" aria-label="快速筛选"><option value="">全部商品</option><option value="new">上架 ≤ 180 天</option><option value="reviews">评论 ≤ 200 条</option><option value="organic">自然流量 ≥ 60%</option><option value="growing">月销量环比增长</option></select>
+            <button id="local-range" class="small" aria-label="本地筛选" title="只筛选已有结果，不发起新查询"><i data-icon="sliders"></i><span>本地筛选</span></button>
+          </div>
+          <div class="toolbar sort-tools">
+            <button class="ghost small" id="btn-copy-asins"><i data-icon="copy"></i>复制 ASIN</button>
+            <select id="sort-key" aria-label="排序">
+              <option value="score">热销分</option><option value="monthly_sales">月销量</option><option value="monthly_revenue">月销售额</option>
+              <option value="price">售价</option><option value="rating">星级</option><option value="reviews">评论数</option><option value="listing_days">上架天数</option>
+              <option value="organic_ratio">自然流量占比</option><option value="sales_mom">月销量环比</option>
+            </select>
+            <button class="icon-btn" id="sort-dir" title="当前降序，点击升序" aria-label="切换升降序"><i data-icon="sort"></i></button>
+          </div>
+        </div>
+        <div id="local-chips" class="toolbar hidden"></div>
+        <div id="bulk-tools" class="toolbar hidden">
+          <b id="selected-count"></b><button class="small" id="btn-batch-candidates">加入候选池</button>
+          <button class="small" id="btn-batch-analyze">批量分析</button>
+          <button class="small" id="compare-selection">加入对比</button>
+          <button class="text-btn" id="clear-selection">取消选择</button>
+        </div>
+        <div id="batch-msg" role="status"></div>
+        <div id="compare-box" class="hidden"></div>
+        <div id="search-plot" class="hidden"></div>
+        <div id="search-results"><p class="empty">正在准备工作台…</p></div>
+        <div class="row-between wrap results-bottom">
+          <label class="inline-label">每页<select id="page-size"><option>10</option><option selected>20</option><option>50</option><option>100</option></select>条</label>
+          <div id="search-pager" class="pager hidden"></div>
+        </div>
+      </div>
+
+      <details class="card sf-explore" id="sf-explore-panel">
+        <summary class="sf-explore-summary">
+          <span><i data-icon="spark"></i><b>Sorftime 蓝海发现</b> · 隐赚选品 / 低价蓝海 / 消费者需求</span>
+          <span class="tag">Points 计费 · 付费前确认</span>
+        </summary>
+        <div class="sf-explore-body">
+          <div class="tab-groups" id="sf-explore-tabs">
+            <button type="button" class="sf-tab active" data-sf-tab="potential">隐赚选品（5pt · US/UK/DE）</button>
+            <button type="button" class="sf-tab" data-sf-tab="low-price">低价蓝海（5pt · 限 US）</button>
+            <button type="button" class="sf-tab" data-sf-tab="demand">消费者需求（2–5pt · 限 US）</button>
+          </div>
+          <div id="sf-tab-potential" class="sf-pane">
+            <div class="grid">
+              <label>站点<select id="sf-pot-site"><option value="US">美国 US</option><option value="UK">英国 UK</option><option value="DE">德国 DE</option></select></label>
+              <label class="wide">关键词<input id="sf-pot-kw" placeholder="可选，如 desk organizer"></label>
+              <label>最低售价<input id="sf-pot-pmin" type="number" min="0" step="0.01" placeholder="不限"></label>
+              <label>最高售价<input id="sf-pot-pmax" type="number" min="0" step="0.01" placeholder="不限"></label>
+              <label>最低月销量<input id="sf-pot-smin" type="number" min="0" step="1" placeholder="不限"></label>
+              <label>最高月销量<input id="sf-pot-smax" type="number" min="0" step="1" placeholder="不限"></label>
+              <label>配送方式<select id="sf-pot-delivery"><option value="Both">全部 (Both)</option><option value="FBA">FBA</option><option value="FBM">FBM</option><option value="AmzFBA">Amazon + FBA</option></select></label>
+              <label>页码<input id="sf-pot-page" type="number" min="1" value="1"></label>
+            </div>
+            <div class="actions"><button type="button" class="primary" id="btn-sf-potential">查询隐赚选品（5 Points）</button><span class="hint">按 Sorftime 实时潜力品筛选，真实查询前弹 Points 报价。</span></div>
+          </div>
+          <div id="sf-tab-low-price" class="sf-pane hidden">
+            <p class="hint">限美国站（US）。所有筛选按原单位填报（美元 / 0–5 星 / 磅 / 立方英寸 / 0–100 整数），后端自动换算，前端勿乘倍率。</p>
+            <div class="grid">
+              <label>模式<select id="sf-lp-mode"><option value="search">搜低价蓝海类目（5pt）</option><option value="products">查指定类目低价商品（5pt）</option></select></label>
+              <label>类目 NodeID<input id="sf-lp-node" placeholder="products 模式必填，search 模式可选"></label>
+              <label>页码<input id="sf-lp-page" type="number" min="1" value="1"></label>
+              <label class="sf-lp-search-only">均价下限 (USD)<input id="sf-lp-pmin" type="number" min="0" step="0.01" placeholder="如 10"></label>
+              <label class="sf-lp-search-only">均价上限 (USD)<input id="sf-lp-pmax" type="number" min="0" step="0.01" placeholder="如 25"></label>
+              <label class="sf-lp-search-only">平均星级下限 (0–5)<input id="sf-lp-star-min" type="number" min="0" max="5" step="0.1" placeholder="如 3.8"></label>
+              <label class="sf-lp-search-only">平均星级上限 (0–5)<input id="sf-lp-star-max" type="number" min="0" max="5" step="0.1" placeholder="如 4.6"></label>
+              <label class="sf-lp-search-only">均重上限 (磅)<input id="sf-lp-weight-max" type="number" min="0" step="0.01" placeholder="如 2.5"></label>
+              <label class="sf-lp-search-only">体积上限 (立方英寸)<input id="sf-lp-vol-max" type="number" min="0" step="0.01" placeholder="如 200"></label>
+              <label class="sf-lp-search-only">亚马逊自营占比上限 (%)<input id="sf-lp-amz-max" type="number" min="0" max="100" step="1" placeholder="0–100 整数"></label>
+              <label class="sf-lp-search-only">近3月新品占比下限 (%)<input id="sf-lp-new-min" type="number" min="0" max="100" step="1" placeholder="0–100 整数"></label>
+            </div>
+            <div class="actions"><button type="button" class="primary" id="btn-sf-low-price">查询低价蓝海（5 Points）</button></div>
+          </div>
+          <div id="sf-tab-demand" class="sf-pane hidden">
+            <p class="hint">限美国站（US）。支持细分需求市场、关键词/ASIN 需求词搜索，以及未满足需求、退货原因与正负评论洞察。</p>
+            <div class="grid">
+              <label>查询模式<select id="sf-dem-mode">
+                <option value="market">细分需求市场（5pt）</option>
+                <option value="search">查需求词（2pt）</option>
+                <option value="unmet">未满足需求搜索（5pt）</option>
+                <option value="returns">退货原因分析（5pt）</option>
+                <option value="insights">评论洞察（5pt）</option>
+              </select></label>
+              <label class="sf-dem-f" data-dem="search">检索方式<select id="sf-dem-qtype"><option value="3">按关键词 (3)</option><option value="2">按 ASIN (2)</option><option value="1">按类目 NodeID (1)</option></select></label>
+              <label class="wide sf-dem-f" data-dem="search">检索值 (name)<input id="sf-dem-name" placeholder="关键词 / ASIN / NodeID"></label>
+              <label class="wide sf-dem-f hidden" data-dem="unmet">需求词 (demand_name)<input id="sf-dem-dname" placeholder="如 ps5 controller"></label>
+              <label class="wide sf-dem-f hidden" data-dem="returns insights">需求 ID (demand_id)<input id="sf-dem-did" placeholder="从未满足需求结果中获取"></label>
+              <label class="sf-dem-f hidden" data-dem="insights">情绪倾向<select id="sf-dem-sentiment"><option value="2">差评痛点 (2)</option><option value="1">好评卖点 (1)</option></select></label>
+              <label class="sf-dem-f" data-dem="market search unmet">页码<input id="sf-dem-page" type="number" min="1" value="1"></label>
+            </div>
+            <div class="actions"><button type="button" class="primary" id="btn-sf-demand">查询消费者需求</button></div>
+          </div>
+          <div id="sf-explore-result"></div>
+        </div>
+      </details>
+    </section>
+    
+    <!-- 候选池 -->
+    <section id="page-candidates" class="page hidden">
+      <div class="card">
+        <div class="row-between wrap"><h2>候选池</h2>
+          <div class="toolbar">
+            <button class="small" id="btn-cand-monitor">批量刷新监控</button>
+            <button class="small" id="btn-cand-export">导出全部 CSV</button>
+            <a class="button small" href="/api/backup">完整备份</a>
+          </div>
+        </div>
+        <div class="toolbar" style="margin-bottom:10px">
+          <input id="cand-q" aria-label="搜索候选池" placeholder="ASIN / 标题 / 品牌 / 标签" style="max-width:320px">
+          <select id="cand-status-filter" aria-label="候选状态"><option value="">全部状态</option></select>
+          <label class="checkline"><input type="checkbox" id="cand-watch-only"> 只看监控中</label>
+          <select id="cand-site" aria-label="筛选站点"><option value="">全部站点</option><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select>
+          <select id="cand-order" aria-label="候选排序"><option value="">最新加入</option><option value="updated">最近更新</option><option value="priority">优先级高到低</option><option value="sales">月销量高到低</option><option value="price">售价高到低</option></select>
+          <span id="cand-msg" class="hint"></span>
+        </div>
+        <div id="monitor-result"></div>
+        <div class="row-between wrap" id="cand-info"><span id="cand-total" class="hint"></span><button id="cand-clear" class="text-btn hidden"></button></div>
+        <div id="candidate-list"><p class="empty">候选池是空的，去盲选发现里添加。</p></div>
+        <div id="cand-pager" class="pager"></div>
+      </div>
+      <div class="card">
+        <h2>批量导入 ASIN</h2>
+        <div class="grid">
+          <label>站点<select id="imp-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label class="wide">ASIN 列表（换行 / 逗号 / 空格分隔）<textarea id="imp-asins" rows="3" placeholder="每行一个 ASIN"></textarea></label>
+        </div>
+        <div class="actions"><button class="primary" id="btn-cand-import">导入到候选池</button><span id="imp-msg" class="hint"></span></div>
+      </div>
+      <div id="snapshot-box"></div>
+    </section>
+
+    <!-- 深度分析 -->
+    <section id="page-asin" class="page hidden">
+      <div class="card">
+        <h2>深度分析</h2>
+        <div class="grid">
+          <label>站点<select id="a-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>数据源<select id="a-source"><option value="auto">自动路由</option><option value="xydc">仅西柚</option><option value="sorftime">仅 Sorftime</option></select></label>
+          <label class="wide">商品 ASIN<input id="a-asin" placeholder="输入 10 位 ASIN" maxlength="10"></label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="btn-asin">生成分析</button>
+          <label class="checkline"><input type="checkbox" id="a-force"> 强制刷新（不用缓存）</label>
+          <span class="hint">真实模式先确认预计扣费；已查过的数据会复用。</span>
+        </div>
+      </div>
+      <div id="decision-header"></div>
+      <div id="asin-header"></div>
+      <div id="asin-tabs" class="hidden">
+        <div class="tab-groups">
+          <span class="tab-group-label">报告</span>
+          <button class="tab active" data-tab="report">综合报告</button>
+          <button class="tab" data-tab="ask">问这份报告</button>
+          <span class="tab-group-label">核对</span>
+          <button class="tab" data-tab="evidence">核对数据</button>
+          <span class="tab-group-label">落地</span>
+          <button class="tab" data-tab="profit">利润测算</button>
+          <button class="tab" data-tab="checklist">立项核验</button>
+          <button class="tab" data-tab="reviews">差评痛点</button>
+        </div>
+        <div id="tab-report" class="tab-page card"></div>
+        <div id="tab-ask" class="tab-page card hidden">
+          <h2>问这份报告</h2>
+          <p class="hint">本地版生成简报 + Codex 提示词：只基于已保存数据回答，证据没有就说不足，不发起新的付费调用。</p>
+          <div class="grid"><label class="wide">问题<input id="ask-q" placeholder="如：这个商品流量结构怎么样？"></label></div>
+          <div class="actions"><button class="primary" id="btn-ask">提问</button>
+            <button id="btn-ask-copy-prompt" class="hidden">复制 Codex 提示词</button></div>
+          <div id="ask-result"></div>
+          <div class="section-block ai-inline-box" id="ask-ai-panel">
+            <div class="row-between wrap">
+              <h3>本地 CLI AI 深度问答 <span class="tag">0 额外 API 费 · 纯文本安全输出</span></h3>
+              <button type="button" class="text-btn small" id="ask-ai-guide-link">本地 CLI 安装教程</button>
+            </div>
+            <div class="grid">
+              <label>AI 引擎<select id="ask-ai-engine"><option value="codebuddy">腾讯 CodeBuddy（推荐）</option><option value="agy">Google Antigravity (AGY)</option><option value="codex">OpenAI Codex</option></select></label>
+              <label class="checkline" id="ask-ai-free-wrap" style="align-self:end"><input type="checkbox" id="ask-ai-free"> 使用免费模型 (hy4flash-free)</label>
+              <label class="checkline" style="align-self:end"><input type="checkbox" id="ask-ai-voc" checked> 附带本地 VOC 评论</label>
+            </div>
+            <div class="actions">
+              <button type="button" class="primary" id="btn-ask-ai">运行本地 CLI AI 问答</button>
+              <button type="button" class="danger hidden" id="btn-ask-ai-cancel">取消 AI 任务</button>
+              <span id="ask-ai-status" class="hint"></span>
+            </div>
+            <div id="ask-ai-output"></div>
+          </div>
+        </div>
+        <div id="tab-evidence" class="tab-page card hidden"></div>
+        <div id="tab-profit" class="tab-page card hidden">
+          <div class="row-between wrap"><h2>利润测算（<span id="profit-currency">USD</span>）</h2>
+            <div class="segment" id="profit-mode">
+              <button data-mode="forward" class="active">正算利润</button>
+              <button data-mode="reverse">按毛利率反推成本</button>
+            </div>
+          </div>
+          <p class="hint" id="profit-prefill-note">售价 / FBA / 佣金会尽量从分析数据预填，缺失项请手动补。</p>
+          <div class="grid">
+            <label>售价<input id="p-price" type="number" step="0.01" value="19.99"></label>
+            <label data-profit="forward">采购价<input id="p-purchase" type="number" step="0.01" value="4.50"></label>
+            <label data-profit="reverse" class="hidden">目标毛利率 %<input id="p-target-margin" type="number" step="0.1" value="30"></label>
+            <label>包装 / 国内运输<input id="p-packaging" type="number" step="0.01" value="0.60"></label>
+            <label>头程 / 税费<input id="p-freight" type="number" step="0.01" value="1.80"></label>
+            <label>佣金 %<input id="p-commission" type="number" step="0.1" value="15"></label>
+            <label>FBA / 仓储<input id="p-fba" type="number" step="0.01" value="4.20"></label>
+            <label>退货损失<input id="p-returns" type="number" step="0.01" value="0.50"></label>
+            <label>单件广告费<input id="p-ads" type="number" step="0.01" value="2.00"></label>
+            <label data-profit="forward">假设转化率 %<input id="p-cvr" type="number" step="0.1" value="10"></label>
+            <label data-profit="reverse" class="hidden checkline" style="flex-direction:row;align-items:center">
+              <input type="checkbox" id="p-include-extras"> 扣除退货损失与广告费</label>
+          </div>
+          <p class="hint" id="profit-scope">统一按站点币种估算，不自动换汇或核算税率。费用按单件填报，无费用填 0。</p>
+          <div class="actions"><button class="primary" id="btn-profit">计算</button></div>
+          <div id="profit-result" class="stats" style="margin-top:16px"></div>
+          <div id="profit-extra"></div>
+        </div>
+        <div id="tab-checklist" class="tab-page card hidden">
+          <div class="row-between wrap"><h2>立项核验</h2>
+            <button id="btn-checklist-gen">生成核验清单</button></div>
+          <div class="actions"><button id="open-compliance">前往合规门禁</button><button id="open-sourcing">记录货源</button></div>
+          <div id="checklist-list"><p class="empty">先生成分析，再生成核验清单。</p></div>
+        </div>
+        <div id="tab-reviews" class="tab-page card hidden">
+          <h2>差评痛点</h2>
+          <p class="hint">导入本地评论表或粘贴评论，按低星样本统计痛点并核对原文。</p><button id="open-voc">转到 VOC 痛点</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 证据研究 -->
+    <section id="page-research" class="page hidden">
+      <div class="card">
+        <h2>证据研究</h2>
+        <p class="hint">本地按关键词匹配已存证据，不会调用大模型或上传内容。发送提示词到外部工具前，请先检查敏感信息。</p>
+        <div class="grid">
+          <label>站点<select id="r-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label><label>ASIN<input id="r-asin" placeholder="输入已分析过的 ASIN" maxlength="10"></label>
+          <label class="wide">研究问题<input id="r-q" placeholder="如：这个品能不能做？风险在哪？"></label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="btn-research">生成简报</button>
+          <button id="btn-copy-prompt" class="hidden">复制 Codex 提示词</button>
+        </div>
+        <div id="research-result"></div>
+      </div>
+      <div class="card" id="ai-cli-panel">
+        <div class="row-between wrap">
+          <h2>本地 CLI AI 深度分析 <span class="tag">纯文本安全渲染 · 0 额外付费</span></h2>
+          <button type="button" class="small" id="btn-ai-goto-settings">查看安装与登录教程</button>
+        </div>
+        <p class="hint">仅基于本机已存证据/候选/VOC 调用本机已登录 CLI（CodeBuddy / AGY / Codex），输出严格以纯文本展示，不执行命令或 Markdown 脚本。未安装或未通过金丝雀检测时自动降级为离线提示词。</p>
+        <div class="grid">
+          <label>AI 引擎<select id="ai-engine"><option value="codebuddy">腾讯 CodeBuddy（默认）</option><option value="agy">Google Antigravity (AGY)</option><option value="codex">OpenAI Codex</option></select></label>
+          <label class="checkline" id="ai-free-wrap" style="align-self:end"><input type="checkbox" id="ai-free-model"> 启用 CodeBuddy 免费模型 (hy4flash-free)</label>
+          <label class="checkline" style="align-self:end"><input type="checkbox" id="ai-include-voc" checked> 附带本地 VOC 差评数据</label>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="btn-ai-run">运行本地 CLI AI 分析</button>
+          <button type="button" class="danger hidden" id="btn-ai-cancel">取消运行中 AI 任务</button>
+          <span id="ai-engine-hint" class="hint"></span>
+        </div>
+        <div id="ai-result"></div>
+      </div>
+    </section>
+
+    <!-- 1688 货源 -->
+    <section id="page-sourcing" class="page hidden">
+      <div class="card">
+        <div class="row-between wrap"><h2>1688 货源记录</h2><a class="button small" href="/api/sourcing/export.csv">导出 CSV</a></div>
+        <p class="hint">只记录询价 / 打样信息，不自动下单、不抓取。</p>
+        <div class="grid">
+          <label>关联站点<select id="src-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>关联 ASIN<input id="src-asin" maxlength="10"></label>
+          <label>供应商<input id="src-supplier"></label>
+          <label>商品链接<input id="src-link" placeholder="1688 链接"></label>
+          <label>MOQ<input id="src-moq"></label>
+          <label>单价<input id="src-price" placeholder="如 ¥12.5"></label>
+          <label>交期<input id="src-lead" placeholder="如 15天"></label>
+          <label>样品状态<select id="src-sample"><option>未打样</option><option>已下单样品</option><option>样品在途</option><option>已验样</option><option>样品不合格</option></select></label>
+          <label>备注<input id="src-note"></label>
+        </div>
+        <div class="actions"><button class="primary" id="btn-src-add">添加记录</button>
+          <button id="btn-src-cancel" class="hidden">取消编辑</button><span id="src-msg" class="hint"></span></div>
+        <div id="sourcing-list"></div>
+      </div>
+    </section>
+
+    <!-- 类目趋势 -->
+    <section id="page-trend" class="page hidden">
+      <div class="card">
+        <h2>类目趋势</h2>
+        <p class="hint">先按名称搜类目并点选，再看该类目的品牌集中度、价格带和新品占比。真实模式先确认预计扣费。</p>
+        <div class="grid">
+          <label>站点<select id="t-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>数据源<select id="t-source"><option value="auto">自动路由</option><option value="xydc">仅西柚</option><option value="sorftime">仅 Sorftime（最新 Top100）</option></select></label>
+          <label class="wide">类目名称<input id="t-cat-q" placeholder="如 Baby Products"></label>
+        </div>
+        <div class="actions">
+          <button id="btn-trend-cat-search">搜类目</button>
+          <span id="trend-chosen-cat"></span>
+          <button class="primary" id="btn-trend">查看趋势</button>
+        </div>
+        <div id="trend-cat-options" class="cat-options"></div>
+      </div>
+      <div id="trend-result"></div>
+    </section>
+
+    <!-- Skill 工作台 -->
+    <section id="page-skills" class="page hidden">
+      <div class="sk-shelf">
+        <div class="row-between wrap">
+          <h2>选品技能库 <span class="count" id="skill-count" aria-live="polite"></span></h2>
+          <div class="toolbar">
+            <label class="input-icon"><i data-icon="search"></i><input id="skill-search" type="search" placeholder="搜索名称或内容" aria-label="搜索 Skill" autocomplete="off"></label>
+            <button id="sk-new" class="primary"><i data-icon="plus"></i>新建 Skill</button>
+          </div>
+        </div>
+        <div id="sk-kinds" role="group" aria-label="按类型筛选"></div>
+      </div>
+      <div id="skills-list" aria-label="选品技能"></div>
+      <dialog id="sk-editor" aria-labelledby="sk-editor-title">
+        <div class="row-between">
+          <h2 id="sk-editor-title">新建 Skill</h2>
+          <button class="icon-btn" id="btn-sk-cancel" type="button" aria-label="关闭编辑器"><i data-icon="close"></i></button>
+        </div>
+        <form id="sk-form">
+          <div class="sk-identity">
+            <label>名称<input id="sk-name" placeholder="如 轻小件新品初筛" autocomplete="off" required autofocus></label>
+            <label>类型<select id="sk-kind"><option>盲选预设</option><option>本地筛选</option><option>利润规则</option><option>报告模板</option><option>提示词</option><option>规则</option></select></label>
+          </div>
+          <div class="row-between wrap sk-label"><label for="sk-content">内容</label>
+            <button type="button" class="text-btn small" id="btn-sk-from-search">读取当前盲选条件</button>
+          </div>
+          <textarea id="sk-content" rows="9" placeholder="填写使用场景、判断条件和下一步" required></textarea>
+          <p id="sk-help" class="hint"></p>
+          <div class="actions"><span id="sk-msg" role="status"></span><button type="submit" class="primary" id="btn-sk-add">保存 Skill</button></div>
+        </form>
+      </dialog>
+    </section>
+
+    <!-- 查询历史 -->
+    <section id="page-history" class="page hidden">
+      <div class="card">
+        <div class="row-between wrap"><h2>查询历史</h2><button class="small" id="btn-history-refresh">刷新</button></div>
+        <div class="toolbar" style="margin-bottom:10px">
+          <select id="hist-kind" aria-label="历史类型">
+            <option value="">全部类型</option><option value="search">盲选发现</option>
+            <option value="asin">深度分析</option><option value="category">类目搜索</option>
+            <option value="detail">更多数据补查</option><option value="monitor">候选监控</option>
+            <option value="trend">类目趋势</option><option value="research">证据研究</option>
+          </select>
+          <input id="hist-q" aria-label="历史摘要搜索" placeholder="搜索摘要中的关键词或 ASIN" style="max-width:300px">
+          <button class="small" id="btn-history-filter">筛选</button>
+          <span id="hist-msg" class="hint"></span>
+        </div>
+        <div id="history-page-list"><p class="empty">暂无记录。</p></div><div id="history-pager" class="toolbar"></div>
+      </div>
+    </section>
+
+
+    <!-- 四源导入 -->
+    <section id="page-import" class="page hidden">
+      <div class="card">
+        <h2>四源导入中心</h2>
+        <p class="hint">支持 CSV 和 XLSX（可选可见工作表）。单文件最多 14 MiB、10 万行、100 万格。只读取公式的已缓存值。</p>
+        <div class="grid">
+          <label>来源<select id="imp2-source">
+            <option value="sellersprite">卖家精灵</option><option value="sorftime">Sorftime</option>
+            <option value="aba">亚马逊 ABA 热门搜索词</option><option value="poe">商机探测器 POE</option></select></label>
+          <label>站点<select id="imp2-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>数据类型<select id="imp2-kind"><option value="">自动识别</option><option value="product">商品（需 ASIN）</option><option value="keyword">关键词（需搜索词）</option><option value="poe">细分市场（POE）</option></select></label>
+          <label class="wide">表格文件<input id="imp2-file" type="file" accept=".csv,.xlsx,text/csv"></label>
+          <label id="sheet-label" class="hidden">工作表<select id="imp-sheet"></select></label>
+          <label class="wide">或粘贴 CSV 内容<textarea id="imp2-content" rows="6" placeholder="粘贴导出表 CSV（含表头）"></textarea></label>
+        </div>
+        <div class="actions">
+          <button id="btn-import-preview">预览映射</button>
+          <button class="primary" id="btn-import-commit">确认导入</button>
+          <button id="btn-import-batches">查看导入批次</button>
+          <span id="imp2-msg" class="hint"></span>
+        </div>
+        <div id="import-result"></div>
+      </div>
+    </section>
+
+    <!-- VOC 痛点 -->
+    <section id="page-voc" class="page hidden">
+      <div class="card" id="voc-fetch-card">
+        <div class="row-between wrap"><h2>Sorftime 一键直拉商品评论</h2><span class="tag">2–4 Points · 付费前确认</span></div>
+        <p class="hint">按 ASIN 直拉线上评论并自动入库生成痛点矩阵；支持站点同步抓取 Customers Say 汇总（不支持站点自动跳过不计费并提示）。</p>
+        <div class="grid">
+          <label>站点<select id="vf-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>ASIN<input id="vf-asin" maxlength="10" placeholder="10 位真实 ASIN"></label>
+          <label>星级筛选<select id="vf-star"><option value="10" selected>仅 1–3 星差评 (10)</option><option value="">全部星级</option><option value="11">仅 4–5 星好评 (11)</option><option value="1,2,3">指定 1,2,3 星</option><option value="1">仅 1 星</option><option value="2">仅 2 星</option><option value="3">仅 3 星</option></select></label>
+          <label>情绪倾向<select id="vf-type"><option value="Both">全部 (Both)</option><option value="Negative">偏负向 (Negative)</option><option value="Positive">偏正向 (Positive)</option></select></label>
+          <label>起始日期（可选）<input id="vf-startdt" type="date"></label>
+          <label>页码<input id="vf-page" type="number" min="1" value="1"></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="btn-voc-fetch">一键拉取并分析评论</button>
+          <span id="vf-msg" class="hint"></span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>VOC 差评痛点</h2>
+        <p class="hint">支持带 ASIN 的多商品评论表。粘贴时每条评论之间留一空行，标明星级，如 2 stars。低星统计只计入 1–3 星。</p>
+        <div class="grid">
+          <label>站点<select id="voc-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label class="wide">竞品 ASIN（逗号 / 空格分隔）<input id="voc-asins" placeholder="输入 10 位 ASIN"></label>
+          <label>来源<select id="voc-source"><option value="sellersprite">卖家精灵</option><option value="shulex">Shulex</option><option value="paste">前台粘贴</option></select></label>
+          <label class="wide">评论 CSV 文件<input id="voc-file" type="file" accept=".csv,text/csv"></label>
+          <label class="wide">或粘贴评论文本 / CSV<textarea id="voc-content" rows="7" placeholder="示例&#10;2 stars&#10;Broke after one week.&#10;&#10;3 stars&#10;Too small."></textarea></label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="btn-voc-analyze">分析痛点</button>
+          <button id="btn-voc-load">查看已存结果</button>
+          <span id="voc-msg" class="hint"></span>
+        </div>
+        <div id="voc-result"></div>
+      </div>
+    </section>
+
+    <!-- 合规门禁 -->
+    <section id="page-compliance" class="page hidden">
+      <div class="card">
+        <h2>专利 / 合规门禁</h2>
+        <p class="hint">规则仅供初筛。保存新核查会更新本商品的立项依据，不代替法律判断或检测。检索链接由你手动打开，可能需要在目标网站重新输入检索词。</p>
+        <div class="grid">
+          <label>站点<select id="comp-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>ASIN<input id="comp-asin" maxlength="10" placeholder="10 位 ASIN"></label>
+          <label>类目<select id="comp-category"><option value="">未选</option><option value="toy">玩具 / 儿童用品</option><option value="food-contact">食品接触（FDA）</option><option value="battery">带电产品</option><option value="wireless">无线（FCC）</option><option value="other">其它</option></select></label>
+          <div class="wide" id="comp-attrs">
+            <label class="checkline"><input type="checkbox" data-attr="has_magnet"> 含磁体</label>
+            <label class="checkline"><input type="checkbox" data-attr="small_parts"> 含小零件</label>
+            <label class="checkline"><input type="checkbox" data-attr="lithium_battery"> 含锂电池</label>
+            <label class="checkline"><input type="checkbox" data-attr="wireless"> 无线</label>
+            <label class="checkline"><input type="checkbox" data-attr="is_children"> 儿童用品</label>
+          </div>
+          <label class="wide">检索词（品牌 / 产品名）<input id="comp-query" placeholder="用于商标 / 专利检索直达"></label>
+          <label class="wide">待扫描文案（标题 / 五点 / 描述）<textarea id="comp-copy" rows="6" placeholder="粘贴 listing 文案，扫描医疗暗示与无证据声明"></textarea></label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="btn-compliance-check">扫描 + 核查</button>
+          <button id="btn-compliance-load">读取最近核查</button>
+          <span id="comp-msg" class="hint"></span>
+        </div>
+        <div id="compliance-links" class="toolbar"></div>
+        <div id="compliance-result"></div>
+      </div>
+      <div class="card" id="patent-search-card">
+        <div class="row-between wrap">
+          <h2>Sorftime 专利检索草稿 <span class="tag warn">未过门禁 · 仅供人工核实</span></h2>
+          <span class="hint">60 / 150 / 450 Points · 单次确认</span>
+        </div>
+        <p class="redline">重要声明：本区查询结果均标记为「未过门禁（unverified_draft）」，仅供人工辅助检索与记录依据，绝不自动放行候选池「已立项」。</p>
+        <div class="grid">
+          <label>检索模式<select id="pat-mode">
+            <option value="keyword">关键词专利检索（预计 60 Points）</option>
+            <option value="detail">单个专利详情（预计 150 Points · 高危）</option>
+            <option value="image">以图搜外观专利（预计 450 Points · 高危）</option>
+          </select></label>
+          <label>站点<select id="pat-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>关联 ASIN（可选）<input id="pat-asin" maxlength="10" placeholder="留空或填 10 位 ASIN"></label>
+          <label class="wide pat-f" data-pat="keyword">专利关键词（必填）<input id="pat-keyword" placeholder="产品关键词、公司名或专利名"></label>
+          <label class="pat-f" data-pat="keyword">申请人（可选）<input id="pat-applicant" placeholder="如品牌或公司名"></label>
+          <label class="pat-f" data-pat="keyword">页码<input id="pat-page" type="number" min="1" value="1"></label>
+          <label class="wide pat-f hidden" data-pat="detail">专利公开号（必填，单号）<input id="pat-pubno" placeholder="如 USD987654S1 或 US11223344B2"></label>
+          <label class="wide pat-f hidden" data-pat="image">图片 URL（或下方选本地图）<input id="pat-image-url" placeholder="https://... 图片地址"></label>
+          <label class="wide pat-f hidden" data-pat="image">本地商品图（&lt; 4 MB，自动转 Base64）<input id="pat-image-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          <label class="pat-f hidden" data-pat="image">识图模式<select id="pat-query-mode"><option value="1">1 · 智能关联（推荐）</option><option value="2">2 · 精准匹配</option></select></label>
+          <label class="pat-f hidden" data-pat="image">辅助商品词（可选）<input id="pat-prod-kw" placeholder="多个词用英文逗号分隔"></label>
+        </div>
+        <div id="pat-highcost-wrap" class="hidden" style="margin-top:12px">
+          <label class="checkline redline bad"><input type="checkbox" id="pat-highcost-ack"><span id="pat-highcost-text">我已确认本次高价专利查询单次预计消耗 150 Points，授权单次发起（不可批量/自动重试），且结果不自动通过合规门禁。</span></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="btn-patent-search">发起专利检索（先确认报价）</button>
+          <span id="pat-msg" class="hint"></span>
+        </div>
+        <div id="patent-result"></div>
+      </div>
+    </section>
+
+    <!-- 词海供需 -->
+    <section id="page-keywords" class="page hidden">
+      <div class="card">
+        <h2>词海供需</h2>
+        <p class="hint">在本地已导入的关键词表中按站点、ASIN 或词根查询。供需比为搜索量除以在售竞品数，按时间倒序分页，每页最多 500 条。隐含 CPA = CPC ÷ 转化率；缺数据时留空。</p>
+        <div class="grid">
+          <label>站点<select id="kw-site"><option>US</option><option>UK</option><option>DE</option><option>CA</option><option>JP</option><option>FR</option><option>IT</option><option>ES</option><option>AU</option><option>MX</option><option>IN</option><option>AE</option><option>BR</option><option>SA</option></select></label>
+          <label>ASIN<input id="kw-asin" maxlength="10" placeholder="反查该 ASIN 的词"></label>
+          <label>导入批次<input id="kw-batch" type="number" min="1" placeholder="全部批次"></label>
+          <label class="wide">关键词 / 词根<input id="kw-q" placeholder="如 drawer organizer"></label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="btn-keywords">查询词海</button>
+          <span id="kw-msg" class="hint"></span>
+        </div>
+        <div id="keywords-result"></div>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section id="page-settings" class="page hidden">
+      <div class="card">
+        <h2>西柚 Token（多账号）</h2>
+        <p class="hint">仅在免费预检阶段按顺序切换 Token。已发出的付费调用失败后不自动重试；实际用量以西柚账单为准。</p>
+        <div class="grid">
+          <label>标签<input id="s-label" placeholder="如 主账号 / 备用1"></label>
+          <label class="wide">西柚 Token<input id="s-token" type="password" placeholder="粘贴 Token" autocomplete="off"></label>
+        </div>
+        <div class="actions">
+          <button class="primary" id="btn-add-token">添加 Token</button>
+          <button id="btn-quota">查询额度</button>
+          <button id="btn-tools">刷新可用数据清单</button>
+          <button class="danger" id="btn-clear-tokens">清空全部 Token</button>
+          <span id="settings-msg" class="hint"></span>
+        </div>
+        <p id="token-security" class="hint"></p>
+        <div id="token-list"></div>
+        <div id="quota-result"></div>
+        <div id="tools-list"></div>
+      </div>
+      <div class="card" id="sorftime-settings-card">
+        <div class="row-between wrap">
+          <h2>Sorftime API Key（独立单凭据）</h2>
+          <span id="sf-cap-note" class="hint">Points 计费 · Windows DPAPI 加密</span>
+        </div>
+        <p class="hint">配置后支持 JP/AU/IN/AE/BR/SA 专属站点，以及隐赚选品、低价蓝海、消费者需求、评论直拉与专利检索草稿。按 Points 计费，每次付费调用前独立确认。</p>
+        <div class="grid">
+          <label>凭据名称<input id="sf-label" placeholder="如 Sorftime 主账号"></label>
+          <label class="wide">Sorftime API Key<input id="sf-key" type="password" placeholder="粘贴 Sorftime API Key" autocomplete="off"></label>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="btn-sf-add">保存 Sorftime 凭据</button>
+          <button type="button" id="btn-sf-quota">查询 Points 余额</button>
+          <button type="button" class="danger" id="btn-sf-clear">删除凭据</button>
+          <span id="sf-msg" class="hint"></span>
+        </div>
+        <div id="sf-status"></div>
+        <div id="sf-quota-result"></div>
+      </div>
+      <div class="card" id="ai-cli-settings-card">
+        <div class="row-between wrap">
+          <h2>本地 AI CLI 引擎与小白安装教程</h2>
+          <div class="toolbar">
+            <div class="segment" id="ai-os-switch">
+              <button type="button" class="active" data-ai-os="windows">Windows</button>
+              <button type="button" data-ai-os="macos">macOS</button>
+            </div>
+            <button type="button" class="small" id="btn-ai-status-refresh">重新探测本机 CLI</button>
+          </div>
+        </div>
+        <p class="hint">AI 深度分析完全通过本机已登录 CLI 执行（不收取额外接口费）。腾讯 CodeBuddy 默认关闭全部工具可直接启用；AGY 与 Codex 首次需运行一次金丝雀安全检测，确认不会读取本地私密文件。</p>
+        <div id="ai-cli-list"><p class="empty">正在探测本机 CLI 状态…</p></div>
+      </div>
+      <div class="card">
+        <h2>备份与导出</h2>
+        <p class="hint">完整备份含候选池、报价、证据、历史、评论和技能。不会导出凭据库，但可能包含敏感业务数据，请妥善保管。</p>
+        <div class="actions">
+          <a class="button" href="/api/backup">下载完整备份</a>
+          <a class="button" href="/api/settings-export">仅导出技能（不含凭据库）</a>
+        </div>
+        <details id="restore-panel">
+          <summary>从完整备份恢复</summary>
+          <p class="hint">只选自己导出的可信 v2 / v3 JSON 备份。预览后需再次确认。恢复会替换当前业务数据、保留本机凭据和已有付费任务记录。系统先建立数据库快照。</p>
+          <label>完整备份文件（不超过 95 MiB）<input id="backup-file" type="file" accept=".json,application/json"></label>
+          <div class="actions"><button id="backup-preview">校验并预览</button><button id="backup-commit" class="danger" disabled>确认恢复</button></div>
+          <div id="backup-summary" aria-live="polite"></div>
+        </details>
+      </div>
+    </section>
+  </main>
+</div>
+<aside id="job-drawer" class="job-drawer hidden" aria-label="任务进度">
+  <div class="row-between"><h3>任务进度</h3><button class="small" id="btn-jobs-close" type="button">关闭</button></div>
+  <div id="job-list"><p class="empty">暂无任务。</p></div>
+</aside>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="modal-root"></div>
+<dialog id="work-dialog" aria-labelledby="dialog-title"><div class="row-between"><h2 id="dialog-title"></h2><button class="icon-btn" id="dialog-close" aria-label="关闭"><i data-icon="close"></i></button></div><div id="dialog-body"></div></dialog>
+<script src="/static/widgets.js"></script>
+<script src="/static/barriers.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/discovery.js"></script>
+</body>
+</html>

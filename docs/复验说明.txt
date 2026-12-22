@@ -1,0 +1,55 @@
+﻿亚马逊选品工作台 3.0.0  |  复验说明
+这些复验步骤为可选项。命令在新解压的根目录运行，首次体验见 README.txt。
+建议用全新的副本和临时浏览器环境。无需用真实 Token，不应导入业务数据。
+
+1. 无第三方依赖的检查
+   python -B doctor.py
+   python -B tests/verify_routes.py
+   python -B tests/offline_load.py --rows 10000
+   python -B tests/offline_load.py --rows 100000
+Windows 可使用 py -3 替换 python；macOS / Linux 通常是 python3。不要打开 -O 优化模式。
+doctor 检查文件和临时库；若发现现有库且未检测到活动日志，只进行只读完整性检查。
+verify_routes 运行与 python -B -m unittest discover -s tests 相同的 56 个测试，
+并将处理器声明的业务接口与真实测试请求比对。预期为 59/59 个方法＋路径组合收到过
+HTTP 200。测试额外校验具体返回值和预期异常。状态为 400、401、403、404、409 等
+不一定是故障，详见对应的错误输入、会话限制、确认过期、写入冲突等用例。
+offline_load 创建临时库，生成 7 列模拟 CSV，经回环 HTTP 预览、提交、逐段读取，
+核对全部 ASIN 和数量，再批量添加至多 5,000 个候选并查询。内存较少时先用小样本。
+
+2. 已安装 Node.js 时
+   node --check static/app.js
+   node --check static/discovery.js
+   node --check static/widgets.js
+   node --check static/barriers.js
+   node tests/barriers.test.js
+期望输出 PASS barrier checks: 44 categories: 10。包括结构字段、中文、否定词、
+近似品、词边界、自定义词和未勾选场景。Node 仅为开发复验所需，不是启动依赖。
+
+3. 已安装 Python Playwright 和 Chromium 时
+   python -B tests/cloud_browser.py --screenshots verification-shots
+默认选择系统 chromium 或 Playwright 自带的 Chromium。需要指定可执行文件时，先设置
+CHROMIUM 环境变量为本机浏览器可执行文件路径。截图目录请用空目录。
+可追加 --only desktop / --only mobile / --only paid 复验某一部分，不填则全部执行。
+脚本复制运行所需文件到临时中文路径，用 CLI 启动回环 HTTP 服务并检查单实例锁。
+浏览器使用全新上下文，拒绝非当前工作台地址的资源请求。账号增删只用占位字符串。
+付费场景使用第二个独立的临时服务，依靠 FakeProvider 返回合成工具清单、数据和费用。
+完整运行预期 15 组通过；本次云端浏览器触达 43 个方法＋路径，详见接口验收.csv。
+脚本完成后退出测试服务并清理临时目录；不会修改已安装的业务库。
+
+4. 旧版迁移与抽查
+本次另用用户原始版程序在隔离目录生成了 v2 测试库及完整 JSON。新包不携带原程序。
+测试库含候选 1、历史 1、货源 1、清单 1、技能 18、快照 1、技能版本 1、导入批次 2、
+导入行 2、评论 1、核验 1、关键词 1、压缩载荷 1、检索文档 1；其余 5 表为空。
+同机副本经过启动前快照、连续两次初始化，另一次用浏览器接口的预览与确认恢复旧 JSON。
+两条路径均对比 19 表记录数，并分别抽查备注、站点、快照隔离、评论、关键词、销量等。
+对真实旧库请在独立副本上比对数量与几条关键记录；不要把真实凭据交给测试脚本。
+迁移流程仅对完整、兼容的 v2 备份和随包样本验证，不保证任意损坏或手工改写的库可恢复。
+
+5. 如何阅读附件
+• 接口验收.csv：测试运行请求计数，不是线上流量；浏览器列表示是否在界面流程触及。
+• 源码审查索引.csv：原 21 个文件及新增运行模块。记录相对路径、版本行数、哈希和修复主题。
+• 代码入口索引.csv：Python 定义、主要 JS 具名函数和绑定点、HTML 中有 id 的静态元素。
+  这是静态定位辅助，不是逐行执行率，也不代表枚举出运行时生成的所有事件。
+• 验收环境：Linux / Python 3.12.16 / SQLite 3.55.0 / Chromium 141.0.7390.0 / Node 24.24.0。
+  未在真实 Windows 上运行 start.bat 和 DPAPI，未连真实西柚服务，未发起交易或扣费。
+  首次使用真实账号应先核对工具、额度，再小批量人工对账。

@@ -1,0 +1,162 @@
+﻿[
+    {
+        "path":  "docs\\代码入口索引.csv",
+        "sha":  "280F329A6F02ED7C3DEB437B82447B1ED9C96BBAFC281A980EE13F35BBD5C1EE"
+    },
+    {
+        "path":  "docs\\复验说明.txt",
+        "sha":  "F0E0173A211AD7ECD51F71905CD54EDB4E31CB369BD51C52F036B55E4A635973"
+    },
+    {
+        "path":  "docs\\审查与云端验收报告.pdf",
+        "sha":  "73935E5250BE9F89EE54D88530C87BD26303D9A2BB2C1F6EBBF055C6FA1A2057"
+    },
+    {
+        "path":  "docs\\接口验收.csv",
+        "sha":  "DDEB23F370D8EC4B3B67F19E9C784E81F35ECA21A2682D88937C5AFAB4F24F10"
+    },
+    {
+        "path":  "docs\\源码审查索引.csv",
+        "sha":  "AC41BC81DFBDDA058F69969D28C398FC76F475CDEE121DA9CAECD13E2125805E"
+    },
+    {
+        "path":  "examples\\aba.csv",
+        "sha":  "3CE35662B6A148F8AC544C0F89FB4ED2A7D69D6D3FAE3673FE377FE23E759932"
+    },
+    {
+        "path":  "examples\\poe.csv",
+        "sha":  "092106ACE2D32C8C62E064CA675A46F64FC1CCF41E309632B036EE0ABDFF9B6F"
+    },
+    {
+        "path":  "examples\\products.csv",
+        "sha":  "E4EB25E164373B0D6CFFB8B70C1C2B41F9A6DA4ADEEC05E81280FEFC08C20023"
+    },
+    {
+        "path":  "examples\\reviews.csv",
+        "sha":  "A2DB0844DC334F20433FA70695CA0CD63A555C5A2FB52A13C8018C117CF8BCF1"
+    },
+    {
+        "path":  "examples\\workbook.xlsx",
+        "sha":  "0687355AD65D50AC3A03D6081578267AAB84FC1609EF8C717FD91ABBAD7C19F5"
+    },
+    {
+        "path":  "static\\app.js",
+        "sha":  "3B6786E01A4ACD8CD318E60E1EB17F0743B3398980FE1407E369B0E439292C40"
+    },
+    {
+        "path":  "static\\barriers.js",
+        "sha":  "99D70A0F495897120275663C789AE3052E4041F19313C5DE0B93205E41A6D0AA"
+    },
+    {
+        "path":  "static\\discovery.js",
+        "sha":  "7869E61556BAC50D390C3B2D2DEC037B09736A09440C8BA0B130640D59B9E37C"
+    },
+    {
+        "path":  "static\\index.html",
+        "sha":  "ABFE5DF0480E3A9254D768D8017065D657C8F35C0DFC491A514C30FF3BFDCF7F"
+    },
+    {
+        "path":  "static\\style.css",
+        "sha":  "948DB51998AD142664909893CF7350119C346351F530FCCFC4DF3B444B91F997"
+    },
+    {
+        "path":  "static\\widgets.js",
+        "sha":  "F5BE8721792CF354EE2DE2DD0486F124DFB68DF1022E1F59B7736857A0048C66"
+    },
+    {
+        "path":  "tests\\barriers.test.js",
+        "sha":  "E5E333F09F35AA7048836F13C6B11F3AB70D4B6C5FC662D466D7CB45152203C3"
+    },
+    {
+        "path":  "tests\\cloud_browser.py",
+        "sha":  "C3680E4551C474C3461F0A3EDB1F46B7E003544AF8E0B1D138DB8C69D1BE4FA1"
+    },
+    {
+        "path":  "tests\\offline_load.py",
+        "sha":  "A1B9CD1CDF3B9FA9B0E20120A9E837438E29BB46434638BA9E719DB75490EF7C"
+    },
+    {
+        "path":  "tests\\test_core.py",
+        "sha":  "2A0CA5D3833EDD299C3D4C85DD396C7BF9D8FA8C680DB3CC301C1BBFA8DD05BA"
+    },
+    {
+        "path":  "tests\\test_service.py",
+        "sha":  "793C8BD1A81774B66EAFCBEBCF040A3BC5DD7286D111BAEE5A5E090F303E48CA"
+    },
+    {
+        "path":  "tests\\verify_routes.py",
+        "sha":  "CDA71604540906F02936A4CA1FFCF4659A73C2822EB8C0BF8B4D49FCE17E134F"
+    },
+    {
+        "path":  "workbench\\backup.py",
+        "sha":  "C7BDE5E32093513D15E24CFBECE72D18D2A0A211F65D37CC1527E99D98D40246"
+    },
+    {
+        "path":  "workbench\\catalog.py",
+        "sha":  "3EDB160669CE8C64AFDBFD0102C481B445A785600414B6194FA36A92288D809E"
+    },
+    {
+        "path":  "workbench\\compliance.py",
+        "sha":  "878F9F3A6BBCA741662C8B56E0CC36B820B84F7D27134A0E22355C3251FEB3D7"
+    },
+    {
+        "path":  "workbench\\domain.py",
+        "sha":  "C973D11E42A80E183E83E5AE7BECAADCFC6FAFA5324D5311D6EFBB8033250B07"
+    },
+    {
+        "path":  "workbench\\http_guard.py",
+        "sha":  "2A2E1B00FEC2ADE6C78F192AF867F9765BD2974CF12A40D287B9CE9545A16063"
+    },
+    {
+        "path":  "workbench\\import_hub.py",
+        "sha":  "3B1B04612B9CB45997ABF206DC61F6653C359D922995B8F4B687D5AD73924719"
+    },
+    {
+        "path":  "workbench\\ledger.py",
+        "sha":  "30648C653B19E6CA82E82BAE34BE0B4CB25D71A57CD0D04C13968B343D01B0B8"
+    },
+    {
+        "path":  "workbench\\market.py",
+        "sha":  "9F83FCF40A84508C0970FFB7B9F63F714FFD1C7F35F2F5BEE503CDB87268C7D4"
+    },
+    {
+        "path":  "workbench\\security.py",
+        "sha":  "7DC02FE9A9EAA291621806E0956BA34CB7E9685AA087CC7BC7DABE0C75404262"
+    },
+    {
+        "path":  "workbench\\skill_library.py",
+        "sha":  "E8FFA0DB2D87971A4135373F2BDB6A11EDD06285A5AE9E20D2178CAFAB7B8046"
+    },
+    {
+        "path":  "workbench\\storage.py",
+        "sha":  "C5C0923E0BA7E600CF23F9A8FBD87E445273AA07341F85FF0703EE9C6426D341"
+    },
+    {
+        "path":  "workbench\\validation.py",
+        "sha":  "3B48D657ACD71E84A440D2AB9A1ED9A279203BD0DF2AFDB2CE1DFF7280AD85E0"
+    },
+    {
+        "path":  "workbench\\voc.py",
+        "sha":  "C1771097287E48AD1A678A0CCD6B50B0BE906E6C1932D4F4DC308C714F24ED6B"
+    },
+    {
+        "path":  "workbench\\__init__.py",
+        "sha":  "C1DA25F40AB46086FBF9F243A1909B67FD605720443D19C97F3CF17266CB4FE9"
+    },
+    {
+        "path":  "app.py",
+        "sha":  "04BB32E458AE8A71965F425D3D806801C9B90F90121E09033F5F54401CD509C1"
+    },
+    {
+        "path":  "doctor.py",
+        "sha":  "E9D1300B484967C6324E86A6C5469EAAB637E33B41436683CCC98B1C200E88AF"
+    },
+    {
+        "path":  "README.txt",
+        "sha":  "B7E976B707927FA319F7288323FB5225A258EA56DBF9EF7DFFABD1673107B74F"
+    },
+    {
+        "path":  "start.bat",
+        "sha":  "E8229EE8F750F7BF730F98C425BCA1F1E20EC8B3E6A3A5B37C187D4C59C7E269"
+    }
+]

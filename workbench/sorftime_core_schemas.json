@@ -1,0 +1,2285 @@
+{
+  "common_usage_query": {
+    "description": "Query the user's current remaining credit usage. Used by AI agent to check whether the balance is sufficient before calling other tools, or evaluate available quota before batch tasks.",
+    "required": [],
+    "properties": {}
+  },
+  "get_time": {
+    "description": "Get the current server time.",
+    "required": [],
+    "properties": {}
+  },
+  "product_search": {
+    "description": "Multi-dimensional filtering for Amazon products. Supports combined filtering by similar product (ASIN), category, brand, seller, ABA keywords, attribute terms, peak season months, fulfillment type, price range, monthly sales volume range, launch date range, star rating, review count, subcategory rank, variation count, top category rank and other conditions. Returns 26-field product objects with 20 items per page. Suitable for precise product research, competitor benchmarking and bulk product analysis.",
+    "required": [],
+    "properties": {
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      },
+      "keyword": {
+        "description": "Search hot-selling products by ABA keywords (ABA keywords only for now). Example: Power Bank",
+        "type": "string",
+        "default": ""
+      },
+      "price_range_min": {
+        "description": "Minimum selling price filter (val >= set value). Example: 20.00",
+        "type": "number",
+        "default": 0
+      },
+      "price_range_max": {
+        "description": "Maximum selling price filter (val <= set value). Example: 50.00",
+        "type": "number",
+        "default": 0
+      },
+      "page": {
+        "description": "Pagination query, 20 items per page, default value 1 (pagination starts at 1, not 0).",
+        "type": "integer",
+        "default": 1
+      },
+      "asin": {
+        "description": "Query similar products based on ASIN (Note: this does NOT query only this ASIN. Call product_detail if you need this single product). Example: B0CVM8TXHP",
+        "type": "string",
+        "default": ""
+      },
+      "node_id": {
+        "description": "Query based on category (not limited to subcategories). Example: 3743561",
+        "type": "string",
+        "default": ""
+      },
+      "brand": {
+        "description": "Search hot-selling products by brand. Example: Anker",
+        "type": "string",
+        "default": ""
+      },
+      "seller_name": {
+        "description": "Search hot-selling products by seller name. Example: AnkerDirect",
+        "type": "string",
+        "default": ""
+      },
+      "seller_id": {
+        "description": "Search hot-selling products by seller SellerId. Example: A294P4X9EWVXLJ",
+        "type": "string",
+        "default": ""
+      },
+      "attribute_name": {
+        "description": "Search products containing specified terms in product title or attributes (matches products with target words in title or product attributes). Example: 10000mAh",
+        "type": "string",
+        "default": ""
+      },
+      "peak_selling_season": {
+        "description": "Filter seasonal products, only return products whose peak selling season includes the specified months. Separate multiple months with commas. Example: 2,3,4",
+        "type": "string",
+        "default": ""
+      },
+      "shipping_type": {
+        "description": "Filter products by fulfillment method. Example: FBA",
+        "type": "string",
+        "default": ""
+      },
+      "month_sale_volume_range_min": {
+        "description": "Minimum monthly sales volume filter (val >= set value). Example: 500",
+        "type": "integer",
+        "default": 0
+      },
+      "month_sale_volume_range_max": {
+        "description": "Maximum monthly sales volume filter (val <= set value). Example: 1000",
+        "type": "integer",
+        "default": 0
+      },
+      "online_date_range_min": {
+        "description": "Lower bound of product launch date. Date format: yyyy-MM-dd. Example: 2025-01-01",
+        "type": "string",
+        "default": ""
+      },
+      "online_date_range_max": {
+        "description": "Upper bound of product launch date. Date format: yyyy-MM-dd. Example: 2026-01-01",
+        "type": "string",
+        "default": ""
+      },
+      "star_range_min": {
+        "description": "Minimum star rating filter. Example: 4.0",
+        "type": "number",
+        "default": 0
+      },
+      "star_range_max": {
+        "description": "Maximum star rating filter. Example: 4.8",
+        "type": "number",
+        "default": 0
+      },
+      "comment_count_range_min": {
+        "description": "Minimum review count filter. Example: 50",
+        "type": "integer",
+        "default": 0
+      },
+      "comment_count_range_max": {
+        "description": "Maximum review count filter. Example: 500",
+        "type": "integer",
+        "default": 0
+      },
+      "sub_category_rank_range_min": {
+        "description": "Minimum subcategory rank filter (actual rank, rank #1 = value 1). Example: 1",
+        "type": "integer",
+        "default": 0
+      },
+      "sub_category_rank_range_max": {
+        "description": "Maximum subcategory rank filter (actual rank, rank #100 = value 100). Example: 100",
+        "type": "integer",
+        "default": 0
+      },
+      "variation_count_range_min": {
+        "description": "Minimum variant count filter. Example: 1",
+        "type": "integer",
+        "default": 0
+      },
+      "variation_count_range_max": {
+        "description": "Maximum variant count filter. Example: 10",
+        "type": "integer",
+        "default": 0
+      },
+      "category_rank_range_min": {
+        "description": "Minimum main category rank filter (actual rank, rank #1 = value 1). Example: 1",
+        "type": "integer",
+        "default": 0
+      },
+      "category_rank_range_max": {
+        "description": "Maximum main category rank filter (actual rank, rank #100 = value 100). Example: 100",
+        "type": "integer",
+        "default": 0
+      }
+    }
+  },
+  "product_search_from_name": {
+    "description": "Search Amazon products by name. A maximum of 20 products are returned per call.",
+    "required": [
+      "name"
+    ],
+    "properties": {
+      "name": {
+        "description": "The product name to search for.",
+        "type": "string"
+      },
+      "query_type": {
+        "description": "Query type, default value 1. 1=Search products by name; 2=Search products by inclusive keywords (all keywords must match); 3=Search products by brand; 4=Search products by seller",
+        "type": "integer",
+        "default": 1
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "potential_product": {
+    "description": "(隐赚指数选品) Search for potential products on the Amazon platform. ",
+    "required": [],
+    "properties": {
+      "search_name": {
+        "description": "Optional: search related products by this name.",
+        "type": "string",
+        "default": ""
+      },
+      "price_min": {
+        "description": "Optional: filter products with selling price greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "price_max": {
+        "description": "Optional: filter products with selling price less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "month_sales_volume_min": {
+        "description": "Optional: filter products with monthly sales volume greater than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "month_sales_volume_max": {
+        "description": "Optional: filter products with monthly sales volume less than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "delivery_type": {
+        "description": "Optional: filter products by fulfillment method. Allowed values: `Both` (default, no filter), `FBM` (seller-fulfilled), `FBA` (any product using Amazon FBA, including seller-shipped and third-party like 1688), `AmzFBA` (third-party seller using Amazon FBA, e.g. 1688).",
+        "type": "string",
+        "enum": [
+          "Both",
+          "FBM",
+          "FBA",
+          "AmzFBA"
+        ],
+        "default": "Both"
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "search_categories_broadly": {
+    "description": "Broadly search sub-category markets that match multi-dimensional constraints, for multi-dimensional product selection.",
+    "required": [],
+    "properties": {
+      "month_sales_volume_min": {
+        "description": "Optional: filter sub-category markets whose monthly sales volume is greater than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "month_sales_volume_max": {
+        "description": "Optional: filter sub-category markets whose monthly sales volume is less than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "ratings_min": {
+        "description": "Optional: filter sub-category markets whose rating is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "ratings_max": {
+        "description": "Optional: filter sub-category markets whose rating is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "ratings_count_min": {
+        "description": "Optional: filter sub-category markets whose ratings count is greater than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "ratings_count_max": {
+        "description": "Optional: filter sub-category markets whose ratings count is less than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "price_min": {
+        "description": "Optional: filter sub-category markets whose average price (in local currency) is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "price_max": {
+        "description": "Optional: filter sub-category markets whose average price (in local currency) is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "seasonal_popular_product": {
+        "description": "Optional: filter sub-categories whose peak season is the specified month. Allowed values: Both, January, February, March, April, May, June, July, August, September, October, November, December; defaults to Both.",
+        "type": "string",
+        "enum": [
+          "Both",
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "default": "Both"
+      },
+      "top3_product_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-3 product sales share (sales concentration) among Top-100 products is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "top3_product_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-3 product sales share among Top-100 products is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "amazon_owned_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Amazon-owned sales share (seller concentration) among Top-100 products is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "amazon_owned_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Amazon-owned sales share among Top-100 products is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "top100_top400_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-100 product sales as a share of Top-400 product sales (the lower the value, the deeper the long tail) is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "top100_top400_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-100 product sales as a share of Top-400 product sales is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "newproduct_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose new products launched within 3 months account for a share of Top-100 product sales greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "newproduct_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose new products launched within 3 months account for a share of Top-100 product sales less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "category_low_price_search": {
+    "description": "Query statistical data of Amazon low-price market categories. A maximum of 20 category records are returned per call.",
+    "required": [],
+    "properties": {
+      "amz_site": {
+        "description": "Amazon marketplace site.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US"
+        ],
+        "default": "Unknow"
+      },
+      "page": {
+        "description": "Page index for pagination, 20 records per page. Defaults to page 1. Page starts at 1, not 0.",
+        "type": "integer",
+        "default": 1
+      },
+      "node_id": {
+        "description": "Optional: category NodeID, which restricts the query scope to the specified category and its sub-categories.",
+        "type": "string",
+        "default": ""
+      },
+      "low_price_category_product_count_min": {
+        "description": "Optional: filter categories whose low-price product count is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "low_price_category_product_count_max": {
+        "description": "Optional: filter categories whose low-price product count is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "low_price_category_monthly_sale_count_min": {
+        "description": "Optional: filter categories whose low-price monthly sales volume is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "low_price_category_monthly_sale_count_max": {
+        "description": "Optional: filter categories whose low-price monthly sales volume is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "low_price_category_monthly_sale_amount_min": {
+        "description": "Optional: filter categories whose low-price monthly sales amount is greater than or equal to this value, in the smallest unit of the local currency.",
+        "type": "number",
+        "default": 0
+      },
+      "low_price_category_monthly_sale_amount_max": {
+        "description": "Optional: filter categories whose low-price monthly sales amount is less than or equal to this value, in the smallest unit of the local currency.",
+        "type": "number",
+        "default": 0
+      },
+      "category_monthly_sale_count_min": {
+        "description": "Optional: filter categories whose overall monthly sales volume is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "category_monthly_sale_count_max": {
+        "description": "Optional: filter categories whose overall monthly sales volume is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "category_monthly_sale_amount_min": {
+        "description": "Optional: filter categories whose overall monthly sales amount is greater than or equal to this value, in the smallest unit of the local currency.",
+        "type": "number",
+        "default": 0
+      },
+      "category_monthly_sale_amount_max": {
+        "description": "Optional: filter categories whose overall monthly sales amount is less than or equal to this value, in the smallest unit of the local currency.",
+        "type": "number",
+        "default": 0
+      },
+      "average_ratings_count_min": {
+        "description": "Optional: filter categories whose average ratings count is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_ratings_count_max": {
+        "description": "Optional: filter categories whose average ratings count is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_star_min": {
+        "description": "Optional: filter categories whose average star rating is greater than or equal to this value; unit is 0.1 star, e.g. 46 means 4.6 stars.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_star_max": {
+        "description": "Optional: filter categories whose average star rating is less than or equal to this value; unit is 0.1 star, e.g. 46 means 4.6 stars.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_price_min": {
+        "description": "Optional: filter categories whose average price is greater than or equal to this value, in the smallest unit of the local currency.",
+        "type": "number",
+        "default": 0
+      },
+      "average_price_max": {
+        "description": "Optional: filter categories whose average price is less than or equal to this value, in the smallest unit of the local currency.",
+        "type": "number",
+        "default": 0
+      },
+      "average_weight_min": {
+        "description": "Optional: filter categories whose average weight is greater than or equal to this value; unit is 0.01 pound, e.g. 44 means 0.44 pound.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_weight_max": {
+        "description": "Optional: filter categories whose average weight is less than or equal to this value; unit is 0.01 pound, e.g. 44 means 0.44 pound.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_volume_min": {
+        "description": "Optional: filter categories whose average volume is greater than or equal to this value; unit is 0.01 cubic inch, e.g. 3339 means 33.39.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_volume_max": {
+        "description": "Optional: filter categories whose average volume is less than or equal to this value; unit is 0.01 cubic inch, e.g. 3339 means 33.39.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_online_days_min": {
+        "description": "Optional: filter categories whose average online days is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "average_online_days_max": {
+        "description": "Optional: filter categories whose average online days is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "amazon_owned_product_ratio_min": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose Amazon-owned product count ratio is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "amazon_owned_product_ratio_max": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose Amazon-owned product count ratio is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "third_party_seller_product_ratio_min": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose third-party seller product count ratio is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "third_party_seller_product_ratio_max": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose third-party seller product count ratio is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "three_month_new_product_ratio_min": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose new product count ratio within 3 months is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "three_month_new_product_ratio_max": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose new product count ratio within 3 months is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "three_month_new_product_sale_ratio_min": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose new product sales ratio within 3 months is greater than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      },
+      "three_month_new_product_sale_ratio_max": {
+        "description": "Optional: an integer from 0 to 100 representing a percentage (e.g. 40 means 40%), decimals are not supported. Filter low-price categories whose new product sales ratio within 3 months is less than or equal to this value.",
+        "type": "integer",
+        "default": 0
+      }
+    }
+  },
+  "category_low_price_products": {
+    "description": "Query the product list under the specified category of Amazon low-price store. A maximum of 20 products are returned per call.",
+    "required": [
+      "node_id"
+    ],
+    "properties": {
+      "node_id": {
+        "description": "Category NodeId to query. Example: 3077038031",
+        "type": "string"
+      },
+      "page": {
+        "description": "Page index, starting from 1, default page 1.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Low-price store only supports US.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "category_search_from_product_name": {
+    "description": "Search Amazon sub-category markets related to a given product category name (e.g. air fryer, phone power bank); returns data sorted by sales volume in descending order.",
+    "required": [
+      "product_name"
+    ],
+    "properties": {
+      "product_name": {
+        "description": "Required: the product category name to search (e.g. air fryer, phone power bank).",
+        "type": "string"
+      },
+      "month_sales_volume_min": {
+        "description": "Optional: filter sub-category markets whose monthly sales volume is greater than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "month_sales_volume_max": {
+        "description": "Optional: filter sub-category markets whose monthly sales volume is less than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "ratings_min": {
+        "description": "Optional: filter sub-category markets whose rating is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "ratings_max": {
+        "description": "Optional: filter sub-category markets whose rating is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "ratings_count_min": {
+        "description": "Optional: filter sub-category markets whose ratings count is greater than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "ratings_count_max": {
+        "description": "Optional: filter sub-category markets whose ratings count is less than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "price_min": {
+        "description": "Optional: filter sub-category markets whose average price (in local currency) is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "price_max": {
+        "description": "Optional: filter sub-category markets whose average price (in local currency) is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "seasonal_popular_product": {
+        "description": "Optional: filter sub-categories whose peak season is the specified month. Allowed values: Both, January, February, March, April, May, June, July, August, September, October, November, December; defaults to Both.",
+        "type": "string",
+        "enum": [
+          "Both",
+          "January",
+          "February",
+          "March",
+          "April",
+          "May",
+          "June",
+          "July",
+          "August",
+          "September",
+          "October",
+          "November",
+          "December"
+        ],
+        "default": "Both"
+      },
+      "top3_product_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-3 product sales share (sales concentration) among Top-100 products is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "top3_product_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-3 product sales share among Top-100 products is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "amazon_owned_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Amazon-owned sales share (seller concentration) among Top-100 products is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "amazon_owned_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Amazon-owned sales share among Top-100 products is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "top100_top400_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-100 product sales as a share of Top-400 product sales (the lower the value, the deeper the long tail) is greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "top100_top400_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose Top-100 product sales as a share of Top-400 product sales is less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "newproduct_sales_share_min": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose new products launched within 3 months account for a share of Top-100 product sales greater than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "newproduct_sales_share_max": {
+        "description": "Optional: expressed as a percentage from 0 to 100 (e.g. 40 means 40%). Filter sub-category markets whose new products launched within 3 months account for a share of Top-100 product sales less than or equal to this value.",
+        "type": "number",
+        "default": -9999
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "consumer_demand_search": {
+    "description": "Query Amazon consumer demands by category node, ASIN or keyword and return consumer demand list. Consume 2 points per call.",
+    "required": [
+      "query_type",
+      "name"
+    ],
+    "properties": {
+      "query_type": {
+        "description": "Query type: 1 = by NodeId, 2 = by ASIN, 3 = by keyword.",
+        "type": "integer"
+      },
+      "name": {
+        "description": "Query value. If query_type=1: category NodeId, multiple separated by comma, max 10; query_type=2: ASIN, multiple separated by comma, max 10; query_type=3: English keyword.",
+        "type": "string"
+      },
+      "page": {
+        "description": "Page number, default 1, page size fixed 20.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "consumer_demand_market_search": {
+    "description": "Amazon consumer demand market search. Filter market by multi metrics, return demand & market indicators. Consume 5 points per call.",
+    "required": [],
+    "properties": {
+      "node_id": {
+        "description": "Category NodeId, optional; filter under this demand and its children, empty for cross-category.",
+        "type": "string",
+        "default": ""
+      },
+      "avg_product_sales_volume_360d_min": {
+        "description": "Min of average product sales volume in recent 360d.",
+        "type": "integer",
+        "default": 0
+      },
+      "avg_product_sales_volume_360d_max": {
+        "description": "Max of average product sales volume in recent 360d.",
+        "type": "integer",
+        "default": 0
+      },
+      "avg_product_sales_amount_360d_min": {
+        "description": "Min of average product sales amount in recent 360d (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "avg_product_sales_amount_360d_max": {
+        "description": "Max of average product sales amount in recent 360d (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "search_volume_90d_min": {
+        "description": "Min of search volume in recent 90d.",
+        "type": "integer",
+        "default": 0
+      },
+      "search_volume_90d_max": {
+        "description": "Max of search volume in recent 90d.",
+        "type": "integer",
+        "default": 0
+      },
+      "advertising_product_ratio_min": {
+        "description": "Min of advertising product ratio (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "advertising_product_ratio_max": {
+        "description": "Max of advertising product ratio (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "product_count_min": {
+        "description": "Min of total product count.",
+        "type": "integer",
+        "default": 0
+      },
+      "product_count_max": {
+        "description": "Max of total product count.",
+        "type": "integer",
+        "default": 0
+      },
+      "product_count_ratio_min": {
+        "description": "Min of product count ratio (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "product_count_ratio_max": {
+        "description": "Max of product count ratio (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "sales_ratio_min": {
+        "description": "Min of sales ratio (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "sales_ratio_max": {
+        "description": "Max of sales ratio (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_count_min": {
+        "description": "Min of 3-month new product count.",
+        "type": "integer",
+        "default": 0
+      },
+      "new_product_3m_count_max": {
+        "description": "Max of 3-month new product count.",
+        "type": "integer",
+        "default": 0
+      },
+      "new_product_3m_listing_monthly_sales_volume_min": {
+        "description": "Min of 3-month new product listing monthly sales volume.",
+        "type": "integer",
+        "default": 0
+      },
+      "new_product_3m_listing_monthly_sales_volume_max": {
+        "description": "Max of 3-month new product listing monthly sales volume.",
+        "type": "integer",
+        "default": 0
+      },
+      "new_product_3m_listing_monthly_sales_amount_min": {
+        "description": "Min of 3-month new product listing monthly sales amount (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_listing_monthly_sales_amount_max": {
+        "description": "Max of 3-month new product listing monthly sales amount (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_avg_price_min": {
+        "description": "Min of 3-month new product average price (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_avg_price_max": {
+        "description": "Max of 3-month new product average price (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_avg_review_count_min": {
+        "description": "Min of 3-month new product average review count.",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_avg_review_count_max": {
+        "description": "Max of 3-month new product average review count.",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_avg_star_rating_min": {
+        "description": "Min of 3-month new product average star rating.",
+        "type": "number",
+        "default": 0
+      },
+      "new_product_3m_avg_star_rating_max": {
+        "description": "Max of 3-month new product average star rating.",
+        "type": "number",
+        "default": 0
+      },
+      "earliest_listing_date_start": {
+        "description": "Start of earliest listing date, yyyy-MM-dd.",
+        "type": "string",
+        "default": ""
+      },
+      "earliest_listing_date_end": {
+        "description": "End of earliest listing date, yyyy-MM-dd.",
+        "type": "string",
+        "default": ""
+      },
+      "latest_listing_date_start": {
+        "description": "Start of latest listing date, yyyy-MM-dd.",
+        "type": "string",
+        "default": ""
+      },
+      "latest_listing_date_end": {
+        "description": "End of latest listing date, yyyy-MM-dd.",
+        "type": "string",
+        "default": ""
+      },
+      "top100_product_count_min": {
+        "description": "Min count of top100 products by click.",
+        "type": "integer",
+        "default": 0
+      },
+      "top100_product_count_max": {
+        "description": "Max count of top100 products by click, max 100.",
+        "type": "integer",
+        "default": 0
+      },
+      "top100_avg_price_min": {
+        "description": "Min average price of top100 (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "top100_avg_price_max": {
+        "description": "Max average price of top100 (USD).",
+        "type": "number",
+        "default": 0
+      },
+      "top100_brand_count_min": {
+        "description": "Min brand count in top100.",
+        "type": "integer",
+        "default": 0
+      },
+      "top100_brand_count_max": {
+        "description": "Max brand count in top100.",
+        "type": "integer",
+        "default": 0
+      },
+      "top100_avg_review_count_min": {
+        "description": "Min average review count of top100.",
+        "type": "number",
+        "default": 0
+      },
+      "top100_avg_review_count_max": {
+        "description": "Max average review count of top100.",
+        "type": "number",
+        "default": 0
+      },
+      "top100_avg_star_rating_min": {
+        "description": "Min average star rating of top100.",
+        "type": "number",
+        "default": 0
+      },
+      "top100_avg_star_rating_max": {
+        "description": "Max average star rating of top100.",
+        "type": "number",
+        "default": 0
+      },
+      "top3_product_click_share_min": {
+        "description": "Min click share of top3 product (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top3_product_click_share_max": {
+        "description": "Max click share of top3 product (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top3_product_sales_share_min": {
+        "description": "Min sales share of top3 product (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top3_product_sales_share_max": {
+        "description": "Max sales share of top3 product (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "avg_search_conversion_rate_min": {
+        "description": "Min average search conversion rate (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "avg_search_conversion_rate_max": {
+        "description": "Max average search conversion rate (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top5_keyword_search_conversion_rate_min": {
+        "description": "Min conversion rate of top5 keyword (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top5_keyword_search_conversion_rate_max": {
+        "description": "Max conversion rate of top5 keyword (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top10_keyword_search_conversion_rate_min": {
+        "description": "Min conversion rate of top10 keyword (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top10_keyword_search_conversion_rate_max": {
+        "description": "Max conversion rate of top10 keyword (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top20_keyword_search_conversion_rate_min": {
+        "description": "Min conversion rate of top20 keyword (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "top20_keyword_search_conversion_rate_max": {
+        "description": "Max conversion rate of top20 keyword (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "monopoly_top3_product_sales_share_min": {
+        "description": "Min monopoly sales share of top3 product (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "monopoly_top3_product_sales_share_max": {
+        "description": "Max monopoly sales share of top3 product (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "monopoly_top3_brand_sales_share_min": {
+        "description": "Min monopoly sales share of top3 brand (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "monopoly_top3_brand_sales_share_max": {
+        "description": "Max monopoly sales share of top3 brand (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "monopoly_top3_seller_sales_share_min": {
+        "description": "Min monopoly sales share of top3 seller (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "monopoly_top3_seller_sales_share_max": {
+        "description": "Max monopoly sales share of top3 seller (0~100 %).",
+        "type": "number",
+        "default": 0
+      },
+      "page": {
+        "description": "Page index, start from 1, default 1, page size fixed 20.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "unmet_demand_search_from_name": {
+    "description": "Fuzzy search unmet consumer demand by demand name. 20 items per page.",
+    "required": [
+      "demand_name"
+    ],
+    "properties": {
+      "demand_name": {
+        "description": "Demand name for fuzzy matching. Required. Example: ps5 controller",
+        "type": "string"
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "US"
+      },
+      "page": {
+        "description": "Page index, default 1, 20 items per page.",
+        "type": "integer",
+        "default": 1
+      }
+    }
+  },
+  "unmet_demand_return_reasons": {
+    "description": "Query return reason analysis for unmet demand, including theme, mention percentage and trend from last six months.",
+    "required": [
+      "demand_id"
+    ],
+    "properties": {
+      "demand_id": {
+        "description": "demand_id from unmet demand list. Required.",
+        "type": "string"
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "US"
+      }
+    }
+  },
+  "unmet_demand_review_insights": {
+    "description": "Query buyer review insights for unmet demand, returns theme, mention percentage, summaries and six-month trend for positive or negative sentiment.",
+    "required": [
+      "demand_id"
+    ],
+    "properties": {
+      "demand_id": {
+        "description": "demand_id from unmet demand list. Required.",
+        "type": "string"
+      },
+      "sentiment": {
+        "description": "Sentiment: 1=positive, 2=negative. Required.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "US"
+      }
+    }
+  },
+  "category_name_search": {
+    "description": "Query Amazon sub-category markets by name, returning the NodeID and Name of matching sub-categories.",
+    "required": [
+      "category_name"
+    ],
+    "properties": {
+      "category_name": {
+        "description": "The name of the category market to query.",
+        "type": "string"
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "category_tree": {
+    "description": "Query the product category structure on the Amazon platform.",
+    "required": [],
+    "properties": {
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      },
+      "node_id": {
+        "description": "Optional: if specified, returns the child categories of this node_id; if not specified, returns the top-level and second-level categories. Data type: string.",
+        "type": "string",
+        "default": ""
+      }
+    }
+  },
+  "category_report": {
+    "description": "Query Amazon category market statistics report. Based on the category's Top100 products. For AI agents to evaluate whether the category market is worth entering, whether it is overly monopolized, and whether there is a high return risk. For more complete category data and long-tail category analysis, use category_products_extended_report.",
+    "required": [
+      "node_id"
+    ],
+    "properties": {
+      "node_id": {
+        "description": "Category NodeId. Example:7073960011",
+        "type": "string"
+      },
+      "query_start": {
+        "description": "Query start date, format yyyy-MM-dd. Optional. Combine historical Top100 products, maximum available for nearly 2 years. Valid span: 3-40 days. Example:2026-08-01",
+        "type": "string",
+        "default": ""
+      },
+      "query_date": {
+        "description": "Query end date, format yyyy-MM-dd. Optional. Combine historical Top100 products, latest available up to 2 days before current date. Valid span: 3-40 days. Example:2026-08-10",
+        "type": "string",
+        "default": ""
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "category_products": {
+    "description": "Query the Amazon category BestSeller Top100 product list. Based on the category's Top100 products. For AI agents to analyze the market pattern of top products in the category, price band distribution and new product launch rhythm. For more complete category data and long-tail category analysis, use category_products_extended.",
+    "required": [
+      "node_id"
+    ],
+    "properties": {
+      "node_id": {
+        "description": "Category NodeId",
+        "type": "string"
+      },
+      "query_start": {
+        "description": "Optional, format: yyyy-MM-dd. To combine historical Top 100 products, specify this parameter as the query start time. The longest available range is the last 2 years; valid day span range is 3 - 40 days. Must be specified together with query_date; returns an empty result if provided alone. Not supported on IN, AU, SA. Example:2026-08-01",
+        "type": "string",
+        "default": ""
+      },
+      "query_date": {
+        "description": "Optional, format: yyyy-MM-dd. To combine historical Top 100 products, specify this parameter as the query end time. The most recent available is 2 days before the current date; valid day span range is 3 - 40 days. Must be specified together with query_start; returns an empty result if provided alone. Not supported on IN, AU, SA. Cost: 10 requests per call for real-time queries; for historical queries, 10 requests per 3-day span (rounded up), capped at 50 requests per call. Example:2026-08-10",
+        "type": "string",
+        "default": ""
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "category_products_extended": {
+    "description": "Amazon category products. This is real-time product data. Returns the product list of a category, for analyzing both the overall category market and its long-tail market.",
+    "required": [
+      "node_id"
+    ],
+    "properties": {
+      "node_id": {
+        "description": "Category NodeId.",
+        "type": "string"
+      },
+      "page": {
+        "description": "Page number, starting from 1. If pageSize is not provided, each page has a fixed 100 items.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "category_products_extended_report": {
+    "description": "Amazon category market overview. This is a snapshot, not real-time product data. The snapshot is generated by aggregating the category product pool (Best Sellers Top100 plus all listings with monthly sales volume above 10) into monthly-sales tiers and storing the result. The snapshot is updated weekly, and the tool returns the latest one. Use it to analyze both the overall category market and its long-tail market.\r\n",
+    "required": [
+      "node_id"
+    ],
+    "properties": {
+      "node_id": {
+        "description": "Category NodeId",
+        "type": "string"
+      },
+      "rank_range": {
+        "description": "Monthly-sales tier to report. Allowed: 1 = 1-100, 2 = 101-200, 3 = 201-400, 4 = 401+, 5 = 1-400, 6 = all (the whole product pool). Example:1",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "category_trend": {
+    "description": "Query historical trend data for a specified Amazon category. Based on the Top100 products of the category, returns monthly trend metrics for the past 2 years, including sales volume, brand count, seller count, average price, monopoly ratio, new product metrics and other dimensions. Supports 41 trend types. Used for market cycle analysis, seasonal peak & trough identification, competition intensity assessment and new product entry difficulty evaluation.",
+    "required": [],
+    "properties": {
+      "node_id": {
+        "description": "Subcategory node_id to query; data type: string. [Required]",
+        "type": "string",
+        "default": ""
+      },
+      "trend_index": {
+        "description": "Trend type, integer enum 0~40, default 0 (sales volume trend). See the trend_index value specification table below for full values.",
+        "type": "integer",
+        "default": 0
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US, GB, DE, FR, IN, CA, JP, ES, IT, MX, AE, AU, BR, SA. Default: US",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "US"
+      }
+    }
+  },
+  "category_keywords": {
+    "description": "Query the list of core keywords for an Amazon subcategory, 20 records per page, including search volume, search/click conversion rates, CPC, Top 3 ASINs/brands/categories, search trends, and ABA keyword classification. The returned results may include related keywords; they are for reference only when planning keyword layout and do not represent that all of them are precise core keywords.",
+    "required": [
+      "node_id"
+    ],
+    "properties": {
+      "node_id": {
+        "description": "Query the specified sub-category market by nodeid; data type: string.",
+        "type": "string"
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      },
+      "keyword_category": {
+        "description": "Optional: filter keywords by category. Values: 1=Core term, 2=Scene word, 3=Target audience term, 4=Brand term, 5=Attribute word, 6=Pain point word, 7=Comparative term, 8=Evaluation term, 9=Other. Separate multiple values with commas (e.g. 1,2,3); multiple values are combined with OR. Leave unset to apply no category filter. ",
+        "type": "string",
+        "default": ""
+      }
+    }
+  },
+  "category_voc": {
+    "description": "Analyze buyer voice (VOC) for an Amazon category: identify what buyers discuss, pain points, satisfaction drivers, usage scenarios, and category-level comparisons. Pair it with `category_voc_basedata`, which provides the category VOC base data.",
+    "required": [],
+    "properties": {
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "product_detail": {
+    "description": "Query the basic profile fields of an Amazon product by ASIN, including core information such as product identifier, title, subtitle, brand, price, rating, sales volume, seller, category, and launch date. Trend data, main images, descriptions and other material fields are excluded. A moderate amount of data is returned in a single call, suitable for AI agents to evaluate the basic status of products.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "Product ASIN. Example: B0CVM8TXHP",
+        "type": "string"
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "product_content": {
+    "description": "Query Amazon product assets by ASIN, returning the main image, five bullet points, attribute table, buyer concern ratings, A+ images, and product information blocks. Used for product feature analysis, Listing copy rewriting, and A+ content analysis, helping AI agents extract selling points, attributes, and buyer concerns to guide copywriting. If you need basic profile data such as sales volume, price, rating, and seller, please call \r\nproduct_detail\r\n.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "Product ASIN. Example: B0CVM8TXHP",
+        "type": "string"
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "product_trend": {
+    "description": "Query Amazon product (ASIN) historical trend data. Select the trend dimension via `type`: sales volume, sales revenue, price, original price, main category rank, subcategory BSR rank, review count, star rating, ASIN-level monthly sales volume. Return a flat key-value array for the AI agent to analyze product sales curves, price fluctuations, rank changes and review accumulation trends.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "Product ASIN. Example: B0CVM8TXHP",
+        "type": "string"
+      },
+      "type": {
+        "description": "Trend dimension, default 1. Enum: 1=SalesVolume: Monthly sales volume trend (when period=Daily: trailing-30-day sales volume trend); 2=SalesAmount: Monthly sales amount trend (when period=Daily: trailing-30-day sales amount trend); 3=Price: Price Trend; 4=ListPrice: Original list price trend; 5=Rank: Main category monthly rank trend; 6=BsrRank: Subcategory BSR daily rank trend; 7=ReviewCount: Review count trend; 8=DailySalesVolume: Daily sales volume of the ASIN on the corresponding date; 9=DailySalesAmount: Daily sales amount of the ASIN on the corresponding date. default：1 ",
+        "type": "string",
+        "enum": [
+          "SalesVolume",
+          "SalesAmount",
+          "Price",
+          "ListPrice",
+          "Rank",
+          "BsrRank",
+          "ReviewCount",
+          "DailySalesVolume",
+          "DailySalesAmount"
+        ],
+        "default": "SalesVolume"
+      },
+      "period": {
+        "description": "Trend granularity, default 1. Enum: 1=Monthly: aggregate by calendar month, one point per month; 2=Daily: one point per day. default: 1",
+        "type": "string",
+        "enum": [
+          "Monthly",
+          "Daily"
+        ],
+        "default": "Monthly"
+      },
+      "query_start": {
+        "description": "Query start date, inclusive, format yyyy-MM-dd. The earliest supported date is 24 months before the current date. For period=1, the calendar month containing this date is included. When omitted, defaults to the latest 24 months for period=1 and the latest 180 days for period=2. Example: 2025-12-01",
+        "type": "string",
+        "default": ""
+      },
+      "query_end": {
+        "description": "Query end date, inclusive, format yyyy-MM-dd. When omitted, the latest available data date is used. Must be later than or equal to query_start. Example: 2026-12-01",
+        "type": "string",
+        "default": ""
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "product_variations": {
+    "description": "Query the variation (child ASIN) details of a product on the Amazon platform.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "Product ASIN, single-ASIN query only.",
+        "type": "string"
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "variation_sales_trend": {
+    "description": "Query the historical monthly sales sequence of a specified Amazon ASIN and return the monthly published sales data for this ASIN.",
+    "required": [],
+    "properties": {
+      "asin": {
+        "description": "Product ASIN. Example: B0CVM8TXHP [Required]",
+        "type": "string",
+        "default": ""
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US, GB, DE, FR, IN, CA, JP, ES, IT, MX, AE, AU, BR, SA. Default: US",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "US"
+      }
+    }
+  },
+  "product_traffic_terms": {
+    "description": "Reverse lookup keywords for a specified Amazon ASIN that appear within the first 3 pages of search results. Returns each keyword's organic traffic share, ad traffic share, exposure traffic share and latest exposure position contributed to this ASIN.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "Product ASIN.",
+        "type": "string"
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "product_sp_ad_structure": {
+    "description": "Query the SP (Sponsored Products) ad structure of a competitor's Amazon product by ASIN, so you can reconstruct how they organize their ads. Returns campaigns, ad groups and the keywords in each ad group run by the ASIN, and queries the ad structures of the product's other child variants at the same time; each ad group carries the first and last time it was recorded. The data window is the latest 1 year on the US site and the latest 30 days on all other supported sites. If no data is found, returns \"No SP ad structure data was found for this product (or its child variants) in the last year on the US site or the last 30 days on other sites.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "The product ASIN to query. Its other child variants are queried at the same time.",
+        "type": "string"
+      },
+      "site": {
+        "description": "Amazon marketplace site. Keyword-capable sites only. Data window: US = latest 1 year; other sites = latest 30 days.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "related_product_exposure": {
+    "description": "Query related product exposure for a specific ASIN over the last 7 days. Returns exposure lists in ad and organic positions on other product detail pages. Designed for analyzing cross-selling opportunities and competitor association strategies.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "Product ASIN to query exposure data. Example: B0CB1FW5FC",
+        "type": "string"
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、IN、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "product_reviews": {
+    "description": "Query Amazon product reviews by ASIN, up to 100 per page, with pagination, and support filtering by review time and star rating. Returns the review date, star rating, title, content, variation, reviewer, whether it is a verified purchase, and helpful vote count. Provided for AI agents to analyze buyer feedback, reasons for negative reviews, and directions for product improvement.",
+    "required": [
+      "asin",
+      "page"
+    ],
+    "properties": {
+      "asin": {
+        "description": "ASIN (variant ASIN) of the product to query.",
+        "type": "string"
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns at most 100 reviews.",
+        "type": "integer"
+      },
+      "star": {
+        "description": "Star rating filter. 1/2/3/4/5 correspond to 1–5 stars; 10 = negative (1–3 stars); 11 = positive (4–5 stars); separate multiple values with commas, e.g. 1,2,3; omit to return all.",
+        "type": "string",
+        "default": ""
+      },
+      "query_startdt": {
+        "description": "Review start time, format yyyy-MM-dd; if not provided, the start time is not limited.",
+        "type": "string",
+        "default": ""
+      },
+      "review_type": {
+        "description": "Review sentiment to query. Defaults to Both.",
+        "type": "string",
+        "enum": [
+          "Both",
+          "Positive",
+          "Negative"
+        ],
+        "default": "Both"
+      },
+      "amz_site": {
+        "description": "Amazon marketplace site. ",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "IN",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "product_customers_say": {
+    "description": "Query the Amazon \"Customers Say\" content summarized from the product's user reviews.",
+    "required": [
+      "asin"
+    ],
+    "properties": {
+      "asin": {
+        "description": "The product ASIN to query.",
+        "type": "string"
+      },
+      "site": {
+        "description": "Amazon marketplace site.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "keyword_list": {
+    "description": "Query the real-time trending keyword list on the Amazon platform, sorted by weekly search volume. This list is Amazon's official ABA keyword ranking, updated weekly.",
+    "required": [],
+    "properties": {
+      "keyword_category": {
+        "description": " Optional: filter keywords by category. Values: 1=Core term, 2=Scene word, 3=Target audience term, 4=Brand term, 5=Attribute word, 6=Pain point word, 7=Comparative term, 8=Evaluation term, 9=Other. Separate multiple values with commas (e.g. 1,2,3); multiple values are combined with OR. Leave unset to apply no category filter.",
+        "type": "string",
+        "default": ""
+      },
+      "keyword_support_site": {
+        "description": "Amazon marketplace site.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      },
+      "rank_min": {
+        "description": "Optional: filter keywords whose weekly search-volume rank is greater than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "rank_max": {
+        "description": "Optional: filter keywords whose weekly search-volume rank is less than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "search_volume_min": {
+        "description": "Optional: filter keywords whose monthly search volume is greater than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      },
+      "search_volume_max": {
+        "description": "Optional: filter keywords whose monthly search volume is less than or equal to this value.",
+        "type": "integer",
+        "default": -9999
+      }
+    }
+  },
+  "keyword_detail": {
+    "description": "Query Amazon ABA keyword details, returning search volume, CPC, 90-day conversion data, Top 3 brands/categories/sellers, search results page product statistics, and first-page competition structure. Provided for AI agents to assess keyword competitiveness, click-through conversion rates, and the competition status of first-page slots.",
+    "required": [
+      "keyword"
+    ],
+    "properties": {
+      "keyword": {
+        "description": "Keyword, only support ABA keyword. Example: power bank",
+        "type": "string"
+      },
+      "keyword_support_site": {
+        "description": "Amazon marketplace site. Allowed: US、GB、DE、FR、CA、JP、ES、IT、MX、AE、AU、BR、SA.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "keyword_trend": {
+    "description": "Query historical trends of Amazon hot keywords, supporting search volume, search rank and CPC bid trends.",
+    "required": [
+      "keyword"
+    ],
+    "properties": {
+      "keyword": {
+        "description": "The keyword to query.",
+        "type": "string"
+      },
+      "type": {
+        "description": "Granularity:1=Weekly(consume 10, no CPC trend);2=Monthly(consume5, default). Note:MCP type reversed vs API(API:1=month,2=week). MCP will auto map.",
+        "type": "integer",
+        "default": 2
+      },
+      "keyword_support_site": {
+        "description": "Amazon marketplace site.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      }
+    }
+  },
+  "keyword_extends": {
+    "description": "Query the extended keywords of a trending keyword on the Amazon platform; useful for sellers to find related keywords, discover long-tail terms, or mine personalized demand.",
+    "required": [
+      "keyword"
+    ],
+    "properties": {
+      "keyword": {
+        "description": "The keyword to query.",
+        "type": "string"
+      },
+      "keyword_support_site": {
+        "description": "Amazon marketplace site.",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "Unknow"
+      },
+      "page": {
+        "description": "The page index of the query result. Defaults to page 1. Each page returns 20 records.",
+        "type": "integer",
+        "default": 1
+      }
+    }
+  },
+  "keyword_search_from_name": {
+    "description": "Natural-language keyword search and batch related-keyword research: search Amazon keywords by natural-language name or category name and return 20 candidate keywords per call, each with search volume, CPC, conversion rate, competition and other core metrics; the US site additionally supports 90-day clicks/purchases and search/click conversion rates. Use it for keyword screening, related-keyword expansion and PPC planning; some fields return -1 on non-US sites.",
+    "required": [],
+    "properties": {
+      "keyword_support_site": {
+        "description": "Amazon marketplace site. Allowed: US, GB, DE, FR, CA, JP, ES, IT, MX, AE, AU, BR, SA. Default: US",
+        "type": "string",
+        "enum": [
+          "Unknow",
+          "US",
+          "GB",
+          "DE",
+          "FR",
+          "CA",
+          "JP",
+          "ES",
+          "IT",
+          "MX",
+          "AE",
+          "AU",
+          "BR",
+          "SA"
+        ],
+        "default": "US"
+      },
+      "name": {
+        "description": "Keyword or category name to search, support natural language. Example: Baby Toys [Required]",
+        "type": "string",
+        "default": ""
+      },
+      "page": {
+        "description": "Page index, default 1, 20 records per page.",
+        "type": "integer",
+        "default": 1
+      },
+      "keyword_category": {
+        "description": " Optional: filter keywords by category. Values: 1=Core term, 2=Scene word, 3=Target audience term, 4=Brand term, 5=Attribute word, 6=Pain point word, 7=Comparative term, 8=Evaluation term, 9=Other. Separate multiple values with commas (e.g. 1,2,3); multiple values are combined with OR. Leave unset to apply no category filter.",
+        "type": "string",
+        "default": ""
+      }
+    }
+  },
+  "patent_search_from_keyword": {
+    "description": "Search patents by keyword. Retrieve by keyword, company name, person name, publication/application number. Filterable by patent type, legal status, jurisdiction, applicant, publication number, application number and patent classification. Help sellers analyze competitor patent portfolio and infringement risks. Max 30 related patents. Cost:60",
+    "required": [
+      "keyword"
+    ],
+    "properties": {
+      "keyword": {
+        "description": "Query content including patent keywords, company name, person name, patent publication/application number. Example: Bento box",
+        "type": "string"
+      },
+      "patent_type": {
+        "description": "Patent type, multiple selection. Leave blank for no restriction. 1: Invention-Pending; 2: Invention-Granted; 3: Utility Model; 4: Design Patent. Example:[1,2,3,4]",
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "default": null
+      },
+      "legal_status": {
+        "description": "Legal status, multiple selection. Leave blank for no restriction. 1:Expired;2:Active;3:Pending;4:PCT Expiry;5:PCT Pending;6:Unconfirmed. Example:[2,3]",
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "default": null
+      },
+      "country": {
+        "description": "Patent issuing authority code, multiple selection. Leave blank for no restriction. Issuing authority receives, processes patent applications, conducts classification/examination, grants/rejects patents and maintains patents after grant, with regional jurisdiction. Examples:WO WIPO;EP EPO;CN China;EM EUIPO;JP Japan;KR South Korea;US United States. Example:[\"CN\",\"US\"]",
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": null
+      },
+      "applicant": {
+        "description": "Applicant: individual or organization who submits patent application and holds the patent right. Example:Zhejiang Feiyang Cup Industry Co., Ltd.",
+        "type": "string",
+        "default": null
+      },
+      "publication_no": {
+        "description": "Patent publication number, available after patent publication or grant. Example:USD990417S1",
+        "type": "string",
+        "default": null
+      },
+      "application_no": {
+        "description": "Patent application number, unique identifier assigned by patent office to identify and track patent application, used during application phase. Example:29/639271",
+        "type": "string",
+        "default": null
+      },
+      "class_type": {
+        "description": "Patent classification type, used together with class_no. Leave blank for no restriction. 1:LOC Locarno, international classification for design patents managed by WIPO; 2:IPC International Patent Classification, global standard managed by WIPO; 3:CPC Cooperative Patent Classification, jointly developed by EPO and USPTO with finer granularity and IPC compatible; 4:GBC Industrial Classification, mapping between patent and national economic industry. Example:1",
+        "type": "integer",
+        "default": 0
+      },
+      "class_no": {
+        "description": "Patent classification number, used together with class_type. Example:[\"07-01\",\"10-01\"]",
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": null
+      },
+      "page_index": {
+        "description": "Page index. Default 1, maximum 30 records per page. Example:1",
+        "type": "integer",
+        "default": 1
+      }
+    }
+  },
+  "patent_search_from_image": {
+    "description": "Search design patents by product image. Supports two retrieval modes: intelligent association and search by this image. Filterable by patent jurisdiction, LOC classification, legal status, product keywords and applicant. Help sellers check appearance infringement risks before listing. Max 100 related patents. Cost:450",
+    "required": [
+      "image",
+      "query_mode"
+    ],
+    "properties": {
+      "image": {
+        "description": "Product image for retrieval. Supports URL and Base64. Recommended product proportion >80% with clean background; jpg/png, less than 4M. Judge input type by prefix:1. Starts with http:// or https:// -> image url, download for search;2. Starts with data:image/ -> Base64 with data URI prefix, extract part after ;base64, for decoding;3.Others -> raw Base64 directly decoded. Example: https://xxx/product.jpg",
+        "type": "string"
+      },
+      "query_mode": {
+        "description": "Retrieval mode. 1: Intelligent Association(Recommended). Analyze image and extract feature elements for comprehensive design patent search. Suitable for noisy/complex background, focus on outline, retrieve line drawings from physical photos. 2: Search This Image. Retrieve design patents based on the pattern, shape and color of the image itself. Suitable for full image information matching(pattern,shape,color). Example:1",
+        "type": "integer"
+      },
+      "country": {
+        "description": "Patent issuing authority code, multiple selection. Leave blank for no restriction. Issuing authority receives, processes patent applications, conducts classification/examination, grants/rejects patents and maintains patents after grant, with regional jurisdiction. Examples:WO WIPO;EP EPO;CN China;EM EUIPO;JP Japan;KR South Korea;US United States. Example:[\"CN\",\"US\"]",
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": null
+      },
+      "loc_class_no": {
+        "description": "LOC classification, international classification system for design patents managed by WIPO for design categorization. Example:[\"07-01\",\"10-01\"]",
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": null
+      },
+      "legal_status": {
+        "description": "Legal status, multiple selection. Leave blank for no restriction. 1:Expired;2:Active;3:Pending;4:PCT Expiry;5:PCT Pending;6:Unconfirmed. Example:[2,3]",
+        "type": "array",
+        "items": {
+          "type": "integer"
+        },
+        "default": null
+      },
+      "product_keyword": {
+        "description": "Product keywords, separate multiple keywords with comma. Example:cup,bottle",
+        "type": "string",
+        "default": null
+      },
+      "applicant": {
+        "description": "Applicant: individual or organization who submits patent application and holds the patent right. Example:Zhejiang Feiyang Cup Industry Co., Ltd.",
+        "type": "string",
+        "default": null
+      }
+    }
+  },
+  "patent_request": {
+    "description": "Get full patent details by patent publication number. Returns patent type, issuing authority, inventor, applicant, LOC/IPC/CPC/GBC classification codes, legal status, application date, publication date, estimated expiry date, patent images and PDF download link. For the same publication number under one account, credits are deducted only on the first query. Cost:150",
+    "required": [
+      "publication_no"
+    ],
+    "properties": {
+      "publication_no": {
+        "description": "Patent publication number, obtained from results of patent_search_from_image or patent_search_from_keyword. Example: CN308683395S",
+        "type": "string"
+      },
+      "refresh": {
+        "description": "Whether to fetch the latest data of the patent again, default false. For details, see the description of the refresh parameter below. Example: false ",
+        "type": "boolean",
+        "default": false
+      }
+    }
+  }
+}

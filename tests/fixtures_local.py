@@ -1,0 +1,127 @@
+"""Shared offline protocol fixtures. Also runnable against the hashed v3.0 source."""
+import json
+import re
+import tempfile
+import threading
+from pathlib import Path
+from unittest.mock import patch
+import offline
+import app
+
+A = "B012345678"
+B = "B087654321"
+
+
+class FakeProvider:
+    """Protocol fixture exercising argument routing and cost receipts, not a provider emulator."""
+    def __init__(self):
+        self.calls = []
+        self.fail = None
+        self.over = False
+        self.unknown = False
+        self.gate = None
+        self.started = threading.Event()
+        self.active_label = "本地测试"
+        self.exhausted = set()
+
+    def list_tools(self, refresh=False):
+        return [{"name":"search_market_insight_categories","inputSchema":{"properties":{
+            "country":{},"keyword":{},"limit":{}}}},{"name":"search_products","description":"筛选商品",
+            "inputSchema":{"properties":{"price":{},"sales":{},"asin":{},"rating":{}}}},
+            {"name":"get_account_credit_quota"}], {"label":self.active_label}
+
+    def entries(self):
+        return [{"label":self.active_label,"token":"mock-only","source":"test"}]
+
+    def check_quota(self,entry):
+        return {"remaining":250,"restricted":False,"raw":{"totalAvailable":250}}
+
+    def call_tool(self,name,arguments,estimated_cost):
+        if name == "search_market_insight_categories" and app.storage.SCHEMA_VERSION>=4:
+            previous = (app.date.today().replace(day=1)-app.timedelta(days=1)).replace(day=1)
+            assert arguments["cycleFilter"] == {"cycle":"monthly","startDate":previous.isoformat()}
+            assert arguments["user_task"] and arguments["intent_summary"]
+        self.calls.append((name,arguments,estimated_cost))
+        self.started.set()
+        if self.gate:
+            self.gate.wait(6)
+        if self.fail==name:
+            raise app.MCPError("模拟服务中断")
+        asins = arguments.get("asins") or [arguments.get("asin") or A]
+        items = [{"asin":a,"parentAsin":a,"title":"Test item "+a,"price":25.5,
+                  "brand":"Sample","stars":4.5,"ratings":250,"orders":580,
+                  "size":{"package":"10 x 7 x 2 in"},"weight":{"package":"8 oz"},
+                  "fbaFee":3.5,"referralFeeRatio":.15} for a in asins]
+        data = {"entities":items}
+        if name=="search_products":
+            data = {"list":[{"primaryAsin":a,"title":"Test item "+a,"parentAsin":a,
+                    "brand":"Sample","priceDistribution":{"value":25.5},"sales":{"value":580},
+                    "stars":4.5,"ratings":250,"streetAge":100,"traffic":[{"trafficType":"organic","ratio":.7}]}
+                    for a in [A,B]]}
+        elif name=="search_market_insight_categories":
+            data = {"list":[{"categoryId":"700","categoryName":{"original":"Storage"}}]}
+        elif name=="get_asin_variations":
+            data = {"parentAsin":A,"children":[A,B]}
+        elif name=="get_asin_bsr":
+            data = {"classificationRanks":[{"rank":100},{"rank":2000}]}
+        elif name=="get_asin_info_trends":
+            data = {"trends":[{"date":"2025-03-01","listPrice":30,"coupon":"save 10%"}]}
+        elif name=="get_asin_traffic":
+            data = {"organic_ratio":.7}
+        elif name=="get_asin_order_trends":
+            data = {"trends":[{"month":"2025-04","orders":580}]}
+        elif name=="get_asin_keywords":
+            data = {"keywords":[{"keyword":"box","rank":7}]}
+        elif name=="get_parent_asin_ad_overview":
+            data = {"campaigns":5}
+        payload = {"data":data}
+        if not self.unknown:
+            payload["cost_credits"] = estimated_cost + int(self.over)
+        return {"structuredContent":payload},{"label":self.active_label}
+
+
+class LocalInstance:
+    def __enter__(self):
+        offline.activate()
+        self.temp = tempfile.TemporaryDirectory(prefix="工作台 临时 # ")
+        base = Path(self.temp.name)
+        self.patch = patch.multiple(app,BASE=base,DB_PATH=base/"test.sqlite3",
+            CONFIG_PATH=base/"config.local.json", USER_DATA=base/".user_data",_pool=None,SERVER_CAP=500)
+        self.patch.start()
+        # Speed up only the disposable fixture's repeated schema creation.
+        original = app.db
+        def seed():
+            conn = original()
+            conn.execute("PRAGMA synchronous=OFF")
+            return conn
+        with patch.object(app,"db",seed):
+            app.init_db()
+        self.server = offline.make_server(app)
+        self.port = self.server.server_port
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.login()
+        return self
+
+    def __exit__(self,*args):
+        self.patch.stop()
+        self.temp.cleanup()
+
+    def login(self):
+        response, page = self.http("GET","/",{})
+        self.cookie = response.getheader("Set-Cookie").split(";")[0]
+        self.csrf = re.search(r'name="csrf-token" content="([^"]+)"',page.decode())[1]
+
+    def http(self,method,path,headers,body=None):
+        return offline.exchange(app,self.server,method,path,headers,body)
+
+    def request(self,path,data=None,method=None,status=200,headers=None,raw=False):
+        method = method or ("GET" if data is None else "POST")
+        h = {"Origin":self.url,"Cookie":self.cookie,"Content-Type":"application/json",
+             "X-CSRF-Token":self.csrf,**(headers or {})}
+        body = json.dumps(data,ensure_ascii=False).encode() if data is not None else None
+        response,blob = self.http(method,path,h,body)
+        if response.status != status:
+            raise AssertionError((method,path,response.status,status,blob.decode()[:500]))
+        return blob if raw else json.loads(blob)
+
+

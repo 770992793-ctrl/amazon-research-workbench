@@ -1,0 +1,60 @@
+﻿HTTP 方法,路径,集成测试 HTTP 200 次数,其他预期响应（状态码 × 次数）,浏览器流程触达,集成测试
+DELETE,/api/candidates,1,404 × 1,否,通过
+DELETE,/api/checklist,1,无,否,通过
+DELETE,/api/history,1,无,否,通过
+DELETE,/api/skills,1,无,否,通过
+DELETE,/api/sourcing,1,无,是,通过
+GET,/api/backup,4,401 × 1,是,通过
+GET,/api/candidates,5,无,是,通过
+GET,/api/candidates/count,4,无,是,通过
+GET,/api/candidates/export.csv,1,无,否,通过
+GET,/api/candidates/snapshots,1,无,是,通过
+GET,/api/checklist,1,无,是,通过
+GET,/api/compliance/latest,2,无,是,通过
+GET,/api/evidence,3,无,否,通过
+GET,/api/health,1,无,否,通过
+GET,/api/history,4,无,是,通过
+GET,/api/history/item,1,404 × 1,是,通过
+GET,/api/import/batches,3,无,是,通过
+GET,/api/import/products,1,无,是,通过
+GET,/api/jobs,1,无,是,通过
+GET,/api/keywords,4,无,是,通过
+GET,/api/search/example,1,无,是,通过
+GET,/api/settings,2,无,否,通过
+GET,/api/settings-export,1,无,是,通过
+GET,/api/skills,1,无,是,通过
+GET,/api/sourcing,2,无,是,通过
+GET,/api/sourcing/export.csv,1,无,是,通过
+GET,/api/status,2,403 × 1,是,通过
+GET,/api/tools,2,无,是,通过
+GET,/api/voc,3,无,是,通过
+POST,/api/ai/generate,1,无,否,通过
+POST,/api/asin,12,400 × 2；409 × 5,是,通过
+POST,/api/asin/batch,5,400 × 2,否,通过
+POST,/api/backup/import,6,400 × 3,是,通过
+POST,/api/candidates,10,400 × 1,是,通过
+POST,/api/candidates/batch,1,400 × 1,否,通过
+POST,/api/candidates/import,1,无,是,通过
+POST,/api/candidates/monitor,3,无,是,通过
+POST,/api/category-search,5,无,是,通过
+POST,/api/category-trend,3,无,是,通过
+POST,/api/checklist,1,无,是,通过
+POST,/api/compliance/check,6,无,是,通过
+POST,/api/detail,8,409 × 1,否,通过
+POST,/api/economics/calculate,1,无,否,通过
+POST,/api/import/commit,5,400 × 2,是,通过
+POST,/api/import/preview,4,无,是,通过
+POST,/api/jobs/{id}/cancel,1,无,否,通过
+POST,/api/profit,4,400 × 2,是,通过
+POST,/api/quota,2,无,是,通过
+POST,/api/research,1,400 × 1,是,通过
+POST,/api/search,4,400 × 9；401 × 1；403 × 1；415 × 1,是,通过
+POST,/api/selection/run,1,无,否,通过
+POST,/api/settings,3,400 × 2,是,通过
+POST,/api/skills,1,400 × 1,是,通过
+POST,/api/sourcing,3,400 × 1,是,通过
+POST,/api/voc/analyze,3,400 × 1,是,通过
+PUT,/api/candidates,4,400 × 3,是,通过
+PUT,/api/checklist,2,无,是,通过
+PUT,/api/skills,1,无,否,通过
+PUT,/api/sourcing,2,400 × 1,是,通过
