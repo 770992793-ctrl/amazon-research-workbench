@@ -23,7 +23,8 @@ def main():
                     if isinstance(x,ast.Constant) and isinstance(x.value,str) and x.value.startswith("/api/"):
                         supported.add((fn,x.value))
     supported.add(("POST","/api/jobs/{id}/cancel"))
-    new={("GET","/api/ai/cli/models"),("GET","/api/categories/tree"),
+    new={("GET","/api/metrics/summary"),("POST","/api/metrics/event"),
+         ("GET","/api/ai/cli/models"),("GET","/api/categories/tree"),
          ("POST","/api/categories/tree/sync"),("GET","/api/app/update/check"),
          ("POST","/api/app/update/install")}
     assert new<=supported and len(supported-new)==67, sorted(supported)

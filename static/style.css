@@ -1025,3 +1025,20 @@ button[aria-busy="true"]{cursor:progress}
   .dept-tree button,#release-dialog button,.ai-result-block button,#view-filtered,#empty-filtered{white-space:normal;height:auto}
   .safe-report ul,.safe-report ol{padding-left:1.35em}
 }
+
+
+/* v3.3 断点 0 费用回放条、批量回填芯片与 14 天效率埋点样式（390px/320px 零溢出） */
+#replay-banner{flex-wrap:wrap;gap:8px}
+#replay-banner span{flex:1;min-width:180px;overflow-wrap:anywhere}
+.batch-summary{display:flex;flex-direction:column;gap:8px;padding:8px 0;font-size:13px}
+.batch-chips{display:flex;flex-wrap:wrap;gap:6px}
+.batch-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:#f8fafc;font-size:12px;max-width:100%}
+.batch-chip.ok{border-color:#bbf7d0;background:#f0fdf4;color:#166534}
+.batch-chip.fail{border-color:#fecaca;background:#fef2f2;color:#991b1b}
+.batch-chip button{min-height:22px;padding:0 4px;font-size:12px}
+#f-pushdown-wrap{white-space:normal;max-width:100%;overflow-wrap:anywhere;align-items:flex-start}
+#metrics-summary .stats{margin-top:12px}
+@media(max-width:760px){
+  #replay-banner button,#metrics-panel button{white-space:normal;max-width:100%}
+  #cand-monitor-source{max-width:100%}
+}

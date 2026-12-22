@@ -67,7 +67,8 @@ class FakeProvider:
         elif name=="get_asin_info_trends":
             data = {"trends":[{"date":"2025-03-01","listPrice":30,"coupon":"save 10%"}]}
         elif name=="get_asin_traffic":
-            data = {"organic_ratio":.7}
+            data = ({"organic_ratio":.7} if len(asins)==1 else
+                    {"entities":[dict(asin=a,organic_ratio=.7) for a in asins]})
         elif name=="get_asin_order_trends":
             data = {"trends":[{"month":"2025-04","orders":580}]}
         elif name=="get_asin_keywords":
@@ -88,14 +89,15 @@ class LocalInstance:
         self.patch = patch.multiple(app,BASE=base,DB_PATH=base/"test.sqlite3",
             CONFIG_PATH=base/"config.local.json", USER_DATA=base/".user_data",_pool=None,SERVER_CAP=500)
         self.patch.start()
-        # Speed up only the disposable fixture's repeated schema creation.
+        # Speed up only the disposable fixture's SQLite writes (never production storage.connect).
         original = app.db
         def seed():
             conn = original()
             conn.execute("PRAGMA synchronous=OFF")
             return conn
-        with patch.object(app,"db",seed):
-            app.init_db()
+        self.fast_db = patch.object(app,"db",seed)
+        self.fast_db.start()
+        app.init_db()
         self.server = offline.make_server(app)
         self.port = self.server.server_port
         self.url = f"http://127.0.0.1:{self.port}"
@@ -103,6 +105,9 @@ class LocalInstance:
         return self
 
     def __exit__(self,*args):
+        if hasattr(self.server,"reconciler"):
+            self.server.reconciler.close()
+        self.fast_db.stop()
         self.patch.stop()
         self.temp.cleanup()
 

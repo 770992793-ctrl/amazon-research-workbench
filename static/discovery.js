@@ -1,7 +1,7 @@
 "use strict";
 
 /* 主筛选只作用于下一次搜索；本地过滤和选择始终绑定当前结果及其站点。 */
-const advancedKeys=["f-days","f-traffic","f-size-tier","exclude-asins","exclude-brands"];
+const advancedKeys=["f-days","f-reviews-max","f-fulfillment","f-traffic","f-size-tier","exclude-asins","exclude-brands"];
 const selection=new Set();
 const dataKey=p=>basketKey(p.site,p.asin);
 let dataIndex=new Map(), visibleRows=[], viewMode="table", started=false;
@@ -309,7 +309,7 @@ function updateFiltersUI(){
   $("market-icon").innerHTML=site==="US"?`<svg viewBox="0 0 24 16" aria-hidden="true">
     <rect width="24" height="16" fill="#fff"/><path stroke="#ce3347" stroke-width="1.23" d="M0 .6h24M0 3h24M0 5.5h24M0 8h24M0 10.5h24M0 13h24M0 15.4h24"/>
     <path fill="#264585" d="M0 0h11v8.6H0z"/><path stroke="#fff" stroke-dasharray="1 1" d="M1 1.4h9M2 3.3h8M1 5.2h9M2 7.1h8"/></svg>`:icon("globe");
-  const n=advancedKeys.filter(id=>$(id).value.trim()).length+Number(!!chosenCategory?.id);
+  const n=advancedKeys.filter(id=>$(id)?.value.trim()).length+Number(!!chosenCategory?.id)+Number(!!$("f-pushdown-exclude")?.checked);
   $("extra-count").textContent=n?String(n):"";
   $("more-filters").setAttribute("aria-expanded",String(advanced.open));
   $("cost-text").textContent=MODE==="demo"?"本地演示 · 不扣费":
@@ -410,8 +410,10 @@ $("save-preset").onclick=()=>{
 $("btn-search").onclick=e=>busy(e.currentTarget,async()=>{
   if(!filtersValid())return;
   const filters=readFilters(); started=true;
+  metricRoundStart=Date.now(); metricRoundClicks=1;
   const data=await paidCall("/api/search",{...filters,include_filtered:true});
   if(!data)return;
+  trackMetric({event_type:"page",page:"search",site:filters.site||"US",clicks:1});
   showSearchResults({...data,filters});
   if(JSON.stringify(readFilters())!==JSON.stringify(filters))toast("已显示提交时的结果，新条件尚未查询");
   if(innerWidth<=760)$("search-stats").scrollIntoView({block:"start"});
@@ -453,8 +455,8 @@ function showSearchResults(data){
   if(data.mode==="import")parts.push("同 ASIN 取首行");
   if(data.example&&MODE==="real")parts.push("仅供预览");
   if(data.saved_at) parts.push(data.saved_at.slice(0,16));
-  if(data.cached)parts.push("未扣费");
-  else if(has(data.actual_cost))parts.push(num(data.actual_cost)+" "+billingUnit(data));
+  if(data.cached)parts.push("0 费用缓存");
+  else if(data.mode==="real")parts.push(costHonestText(data));
   if(data.filtered_out&&!data.filtered_items)parts.push("已过滤 "+data.filtered_out);
   $("search-meta").textContent=parts.join(" · ");
   $("hide-example").classList.toggle("hidden",!data.example);
@@ -692,7 +694,7 @@ $("export-results").onclick=()=>{
      ["售价","price"],["月销量","monthly_sales"],["月销售额","monthly_revenue"],["星级","rating"],["评论数","reviews"],
      ["上架天数","listing_days"],["自然流量占比 (%)","organic_ratio"],["月销量环比 (%)","mom_pct"],
      ...(barrierView.active()?[["门槛筛选","screen_state"],["核实依据","screen_reason"]]:[])],
-    rows.map(p=>({...p,...barrierView.annotated(p),currency:currency(p.site),data_label:p.isDemo?"示例数据":searchMeta.mode==="import"?"本地导入":searchMeta.saved_at?"本地快照":"西柚",mom_pct:validNumber(p.sales_mom)?Number((p.sales_mom*100).toFixed(2)):""})));
+    rows.map(p=>({...p,...barrierView.annotated(p),currency:currency(p.site),data_label:p.isDemo?"示例数据":searchMeta.mode==="import"?"本地导入":searchMeta.saved_at?"本地快照":(p.provider==="sorftime"||searchMeta.provider==="sorftime")?"Sorftime":"西柚",mom_pct:validNumber(p.sales_mom)?Number((p.sales_mom*100).toFixed(2)):""})));
 };
 async function addRows(rows){
   if(!rows.length)return toast("请先选择商品");
@@ -704,19 +706,65 @@ async function addRows(rows){
   document.querySelectorAll(".product-table [data-add]").forEach(btn=>{
     if(addedKeys.has(btn.closest("tr").dataset.key)){btn.innerHTML=icon("check");btn.classList.add("on");btn.title="已加入候选池";}
   });
+  trackMetric({event_type:"round",page:"search",site:products[0]?.site||"US",credits_cost:0,points_cost:0,clicks:Math.max(1,metricRoundClicks),elapsed_ms:metricRoundStart?Math.max(0,Date.now()-metricRoundStart):0,candidate_count:single?(data.duplicate?0:1):(data.added||0)});
   toast(single?(data.duplicate?"已更新候选数据":"已加入候选池"):`新增 ${data.added} 个候选，更新 ${data.updated} 个`);
   refreshCandCount();
 }
 $("btn-batch-candidates").onclick=e=>busy(e.currentTarget,()=>addRows(selectedRows())).catch(()=>{});
+function applyBatchBackfill(data){
+  const results=data?.results||[];
+  let updated=0;
+  for(const r of results){
+    const key=basketKey(r.site||"US",r.asin);
+    const target=dataIndex.get(key);
+    const prod=r.product||{};
+    if(target){
+      for(const k of ["title","brand","price","monthly_sales","monthly_revenue","rating","reviews","organic_ratio","parent_asin","fba_fee","commission_pct","image"]){
+        if(has(prod[k])) target[k]=prod[k];
+      }
+      if(has(r.evidence_id)) target.evidence_id=r.evidence_id;
+      if(data.provider) target.provider=data.provider;
+      updated++;
+    }
+    const cand=candidates.find(c=>c.asin===r.asin&&(c.site||"US")===(r.site||"US"));
+    if(cand){
+      for(const k of ["title","brand","price","monthly_sales","rating","reviews"]){
+        if(has(prod[k])) cand[k]=prod[k];
+      }
+    }
+  }
+  if(updated&&searchProducts.length){ sortedCache=null; statsKey=null; renderResults(); }
+  if(currentPage==="candidates"&&candidates.length) renderCandidates();
+  const ok=results.filter(r=>r.ok).length;
+  const links=results.map(r=>`<span class="batch-chip ${r.ok?"ok":"fail"}"><code>${esc(r.asin)}</code> ${r.ok?(r.cached?"缓存":"完成"):"部分/失败"}${r.evidence_id?` <button type="button" class="text-btn small" data-batch-report="${esc(r.evidence_id)}" data-batch-asin="${esc(r.asin)}" data-batch-site="${esc(r.site||"US")}">查看报告</button>`:""}</span>`).join("");
+  $("batch-msg").innerHTML=`<div class="batch-summary"><span>批量分析完成 ${ok} / ${results.length} · 用量 ${esc(costHonestText(data))}${updated?" · 已回填 "+updated+" 行":""}</span><div class="batch-chips">${links}</div></div>`;
+}
+$("batch-msg").addEventListener("click",async e=>{
+  const b=e.target.closest("[data-batch-report]"); if(!b) return;
+  await busy(b,async()=>{
+    const ev=await api("/api/evidence?id="+encodeURIComponent(b.dataset.batchReport));
+    const payload=ev.payload||ev;
+    $("a-asin").value=b.dataset.batchAsin; $("a-site").value=b.dataset.batchSite||"US";
+    gotoPage("asin",{hashPath:"#/asin/"+(b.dataset.batchSite||"US")+"/"+b.dataset.batchAsin});
+    renderAsin({...payload,asin:payload.asin||b.dataset.batchAsin,site:payload.site||b.dataset.batchSite||"US",evidence_id:ev.id||Number(b.dataset.batchReport),saved_at:ev.created_at,actual_cost:0});
+    toast("已打开综合报告（未重新扣费）");
+  }).catch(()=>{});
+});
 $("btn-batch-analyze").onclick=e=>busy(e.currentTarget,async()=>{
   const rows=selectedRows();
-  if(!rows.length||rows.length>20)return toast("每批可分析 1–20 个商品，请调整勾选范围");
+  if(!rows.length||rows.length>100)return toast("每批可分析 1–100 个商品，请调整勾选范围");
   if(MODE==="real"&&rows.some(p=>p.isDemo))return toast("示例商品不会发起付费分析");
-  if(MODE==="demo"&&rows.some(p=>!p.isDemo))return toast("请先配置西柚，再批量分析真实商品");
-  const data=await paidCall("/api/asin/batch",{asins:rows.map(p=>p.asin),site:rows[0].site});
+  if(MODE==="demo"&&rows.some(p=>!p.isDemo))return toast("请先配置西柚或 Sorftime，再批量分析真实商品");
+  const site=rows[0].site||"US";
+  const body={asins:rows.map(p=>p.asin),site};
+  const parents=rows.filter(p=>p.parent_asin&&/^[A-Z0-9]{10}$/i.test(p.parent_asin)).map(p=>({asin:p.asin,site,parent_asin:String(p.parent_asin).toUpperCase()}));
+  if(parents.length) body.parents=parents;
+  const src=$("f-source")?.value;
+  if(src&&src!=="auto") body.source=src;
+  else if(searchMeta.provider==="sorftime") body.source="sorftime";
+  const data=await paidCall("/api/asin/batch",body);
   if(!data)return;
-  const ok=data.results.filter(r=>r.ok).length;
-  $("batch-msg").textContent=`分析完成 ${ok} / ${rows.length}，费用 ${fmt(data.actual_cost)} Credits。可在查询历史恢复报告。`;
+  applyBatchBackfill(data);
 }).catch(()=>{});
 $("compare-selection").onclick=()=>{
   const rows=selectedRows();

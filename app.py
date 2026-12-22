@@ -23,9 +23,9 @@ import urllib.request
 import webbrowser
 import argparse
 import base64
-from contextlib import closing, nullcontext
+from contextlib import closing, nullcontext, contextmanager
 from functools import lru_cache
-from workbench import ai_cli, sorftime, categories, updater
+from workbench import ai_cli, sorftime, categories, updater, observations
 from workbench.version import APP_VERSION
 from workbench import catalog, skill_library, backup
 import logging
@@ -33,7 +33,9 @@ import socket
 from logging.handlers import RotatingFileHandler
 from workbench import compliance, domain, http_guard, import_hub, security, storage, voc, validation as valid
 from workbench import __version__
-from workbench.ledger import BatchRejected, MCPError, Ledger, LedgerError, cost as actual_cost_of
+from workbench.transport import Transport
+from workbench.reconcile import Reconciler
+from workbench.ledger import PrecheckError, BatchRejected, MCPError, Ledger, LedgerError, cost as actual_cost_of
 from workbench.validation import profit_calc
 from workbench.market import aggregate_category, age_seconds, post_filter, post_filter_detailed
 from datetime import date, datetime, timedelta
@@ -297,16 +299,12 @@ def safe_json(obj):
 
 
 # ---------------------------------------------------------------- MCP client
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 class MCPClient:
     """Minimal streamable-HTTP MCP client (JSON-RPC, JSON or SSE replies)."""
 
     def __init__(self, endpoint, token):
         self.endpoint = endpoint
+        self.transport = None
         self.token = token
         self.session_id = None
         self._id = 0
@@ -323,9 +321,10 @@ class MCPClient:
         }
         if self.session_id:
             headers["Mcp-Session-Id"] = self.session_id
-        req = urllib.request.Request(self.endpoint, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.build_opener(_NoRedirect()).open(req, timeout=60) as resp:
+            if self.transport is None:
+                self.transport = Transport(self.endpoint)
+            with self.transport.post(body, headers) as resp:
                 sid = resp.headers.get("Mcp-Session-Id")
                 if sid and re.fullmatch("[!-~]{1,1024}", sid):
                     self.session_id = sid
@@ -418,7 +417,7 @@ class MCPClient:
                 raise MCPError("MCP 无有效响应")
             if msg.get("error") is not None:
                 if (method=="tools/call" and _dict(msg["error"]).get("code")==-32602
-                        and params.get("name") in ("get_asin_info","get_asin_orders_last_30_days")):
+                        and params.get("name") in ("get_asin_info","get_asin_traffic","get_asin_orders_last_30_days")):
                     raise BatchRejected("参数被拒，未执行")
                 raise MCPError("MCP 服务返回错误，请检查工具授权及参数")
             return msg.get("result")
@@ -464,7 +463,10 @@ class MCPClient:
         return tools
 
     def call_tool(self, name, arguments):
-        self.ensure_init()
+        try:
+            self.ensure_init()
+        except MCPError:
+            raise PrecheckError("无法初始化西柚连接，未派发") from None
         result = self._rpc("tools/call", {"name": name, "arguments": arguments or {}})
         if not isinstance(result,dict) or result.get("isError"):
             raise MCPError("上游工具返回错误，请核对参数、授权及额度")
@@ -551,6 +553,8 @@ class TokenPool:
         self._entries_provider = entries_provider
         self._factory = client_factory or (lambda tok: MCPClient(MCP_ENDPOINT, tok))
         self._clients = {}
+        self._quota = {}
+        self._quota_lock = threading.RLock()
         self.exhausted = set()  # token values, session-scoped
         self.active_label = None
         self._clients_lock = threading.RLock()
@@ -582,41 +586,67 @@ class TokenPool:
         raise MCPError(str(last_err or "没有可用的西柚 Token"))
 
     def check_quota(self, entry):
-        """Free quota lookup; returns parse_quota dict or None if unsupported."""
-        client = self.client_for(entry)
-        tools = client.list_tools()
-        if not any(t.get("name") == "get_account_credit_quota" for t in tools):
-            return None
-        result = client.call_tool("get_account_credit_quota", {})
-        info = parse_quota(tool_result_payload(result))
-        if info["restricted"] or info["remaining"] == 0:
-            self.exhausted.add(entry["token"])
-        else:
-            self.exhausted.discard(entry["token"])
-        return info
+        """Explicit free refresh, also used by delayed reconciliation."""
+        with self._quota_lock:
+            client = self.client_for(entry)
+            token = entry["token"]
+            info = None
+            if any(t.get("name") == "get_account_credit_quota" for t in client.list_tools()):
+                result = client.call_tool("get_account_credit_quota", {})
+                info = parse_quota(tool_result_payload(result))
+            self._quota[token] = time.monotonic()+120, info
+            if info and (info["restricted"] or info["remaining"] == 0):
+                self.exhausted.add(token)
+            else:
+                self.exhausted.discard(token)
+            return info
+
+    def select(self, name, arguments, amount):
+        smaller = False
+        for entry in sorted(self.entries(),key=lambda e:e["token"] in self.exhausted):
+            if not amount or name=="get_account_credit_quota":
+                return entry
+            with self._quota_lock:
+                expires,info = self._quota.get(entry["token"],(0,None))
+                if expires <= time.monotonic() or (info and info["remaining"] is not None and info["remaining"]<amount):
+                    try:
+                        info = self.check_quota(entry)
+                    except (MCPError,OSError):
+                        continue
+                if info and info["restricted"]:
+                    continue
+                if info and any(n is not None and n < amount for n in (info["remaining"],info.get("maxSingleCall"))):
+                    if name in ("get_asin_info","get_asin_traffic","get_asin_orders_last_30_days") and len(arguments.get("asins",[]))>1:
+                        smaller = True
+                    continue
+                return entry
+        if smaller:
+            raise BatchRejected("单次额度不足，未派发")
+        raise PrecheckError("没有通过预检的 Token，请先检查额度、授权及连接")
 
     def call_tool(self, name, arguments, estimated_cost=0):
-        smaller_batch_possible = False
-        for entry in self.entries():
-            if estimated_cost and name != "get_account_credit_quota":
-                try:
-                    info = self.check_quota(entry)
-                except MCPError:
-                    continue
-                if info and (info["restricted"] or
-                             (info["remaining"] is not None and info["remaining"] < estimated_cost)):
-                    continue
-                if info and info.get("maxSingleCall") is not None and info["maxSingleCall"] < estimated_cost:
-                    if name in ("get_asin_info","get_asin_orders_last_30_days") and len(arguments.get("asins",[]))>1:
-                        smaller_batch_possible = True
-                    continue
-            # Do not replay an operation whose delivery or cost is uncertain.
+        entry = self.select(name,arguments,estimated_cost)
+        token = entry["token"]
+        try:
             result = self.client_for(entry).call_tool(name, arguments)
-            self.active_label = entry["label"]
-            return result, entry
-        if smaller_batch_possible:
-            raise BatchRejected("单次额度不足，未派发")
-        raise MCPError("没有通过预检的 Token，请先检查额度、授权及连接")
+        except (PrecheckError,BatchRejected):
+            raise
+        except Exception as exc:
+            with self._quota_lock:
+                self._quota.pop(token,None)
+                if is_quota_error(exc):
+                    self.exhausted.add(token)
+            raise  # ambiguous delivery, never replay
+        self.active_label = entry["label"]
+        if estimated_cost:
+            charged = actual_cost_of(tool_result_payload(result))
+            with self._quota_lock:
+                _,info = self._quota.get(token,(0,None))
+                if info and info["remaining"] is not None:
+                    info["remaining"] = max(0,info["remaining"]-(estimated_cost if charged is None else charged))
+                    if not info["remaining"]:
+                        self.exhausted.add(token)
+        return result, entry
 
 
 _pool = None
@@ -1253,7 +1283,7 @@ def normalize_search_products(payload, sf=False):
     return products
 
 
-SORFTIME_ONLY_SITES = {"JP","AU","IN","AE","BR","SA"}
+SORFTIME_ONLY_SITES = {"JP","AU","IN","AE","SA"}
 
 
 def check_xydc_site(site):
@@ -1272,7 +1302,13 @@ def build_search_args(f, limit):
         args["query"] = kw
     if f.get("category_id"):
         args["filters"] = {"categoryIds": [str(f["category_id"])]}
-    rf = {}
+    if f.get("reviews_max") not in valid.MISSING:
+        args["rangeFilters"]={"ratings":[{"max":int(f["reviews_max"])+1}]}
+    if f.get("fulfillment"):
+        args.setdefault("filters",{})["fulfillmentTypes"]=[f["fulfillment"]]
+    if f.get("pushdown_exclude_terms"):
+        args.setdefault("filters",{})["title"]={"exclude":{"text":f["pushdown_exclude_terms"]}}
+    rf = args.get("rangeFilters",{})
     def rng(key, lo, hi, eps=0):
         r = {}
         if lo not in (None, ""):
@@ -1295,12 +1331,32 @@ def build_search_args(f, limit):
         args["rangeFilters"] = rf
     return args
 
-def batch_entities(meter, name, site, asins, unit):
+def order_count(row):
+    value=_num(_scalar(_pick(row,["orders","ordersLast30Days","orders_last_30_days","monthly_sales","orderCount"])))
+    return value if value is not None and value>=0 else None
+
+
+def traffic_shares(row):
+    shares={"organic_ratio":_percentage(_pick(row,["organicTrafficRatio","organic_ratio","organicRatio","organic_traffic_ratio"])),
+            "ad_ratio":_percentage(_pick(row,["advertisingTrafficRatio","ad_ratio","adRatio","advertising_traffic_ratio"]))}
+    for t in _items(row.get("traffic")):
+        kind=str(_dict(t).get("trafficType","")).lower()
+        if kind in ("organic","advertising","ads","ad"):
+            shares["organic_ratio" if kind=="organic" else "ad_ratio"]=_percentage(t.get("ratio"))
+    return {k:v for k,v in shares.items() if v is not None}
+
+
+def batch_entities(meter, name, site, asins, unit, limit=16, allocations=None):
     """Bisect only known pre-execution rejections. Unknown charges stop the meter."""
     found = {}
     def submit(batch):
         try:
-            result,_ = meter.call_tool(name,{"asins":batch,"country":site},unit*len(batch))
+            result,entry = meter.call_tool(name,{"asins":batch,"country":site},unit*len(batch))
+            if allocations is not None:
+                receipt=meter.charges[-1]
+                # Pro-rate for per-ASIN history only. The ledger always uses the one unmodified receipt.
+                for asin in batch:
+                    allocations[asin].append((entry["label"],None if receipt is None else receipt/len(batch)))
         except BatchRejected:
             if len(batch)>1:
                 half=len(batch)//2
@@ -1312,12 +1368,12 @@ def batch_entities(meter, name, site, asins, unit):
         entities=info_entities(tool_result_payload(result))
         for entity in entities:
             key=_text(_pick(entity,["asin","primaryAsin","ASIN","product_asin"])).upper()
-            if not key and len(batch)==len(entities)==1:
+            if not key and len(batch)==len(entities)==1 and allocations is None:
                 key=batch[0]
             if key in batch:
                 found[key]={**entity,"asin":key}
-    for offset in range(0,len(asins),16):
-        submit(asins[offset:offset+16])
+    for offset in range(0,len(asins),limit):
+        submit(asins[offset:offset+limit])
     return found
 
 
@@ -1448,10 +1504,11 @@ class WorkbenchServer(ThreadingHTTPServer):
         self.guard = http_guard.HttpGuard.for_port(port, cookie_name=f"awb_session_{port}")
         self.cli = ai_cli.Engines()
         self.provider_locks = {name:threading.Lock() for name in ("xydc","sorftime")}
+        self.reconciler = Reconciler(db,_db_lock)
         self.ledger = Ledger(db,_db_lock,now,{"xydc":SERVER_CAP,"sorftime":SORFTIME_CAP},tool_result_payload)
 
 
-INDEPENDENT = {"/api/profit","/api/quota","/api/economics/calculate","/api/ai/run","/api/ai/cli/canary"}
+INDEPENDENT = {"/api/profit","/api/quota","/api/economics/calculate","/api/ai/run","/api/ai/cli/canary","/api/metrics/event"}
 PAID = sorftime.EXCLUSIVE | {"/api/search", "/api/asin", "/api/category-search", "/api/detail",
         "/api/asin/batch", "/api/candidates/monitor", "/api/category-trend"}
 
@@ -1593,6 +1650,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error":"not found"},404)
             ctype = {"style.css": "text/css", "index.html": "text/html"}.get(name, "application/javascript")
             return self.serve_file(STATIC / name, ctype + "; charset=utf-8", session=(name == "index.html"))
+        if path == "/api/metrics/summary":
+            days=parse_qs(parsed.query).get("days",["14"])[0]
+            with closing(db()) as conn:
+                return self.send_json(observations.summary(conn,days))
         if path == "/api/health":
             return self.send_json({"service":"amazon-research-workbench-share","version":3})
         params = {k:v[0] for k,v in parse_qs(parsed.query).items()}
@@ -1922,8 +1983,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.server.cli.cancel_job(self.session,match.group(1)):
                     raise LedgerError("AI 任务已结束或不存在")
             else:
-                self.server.ledger.cancel(match.group(1))
+                self.server.ledger.cancel(self.session,match.group(1))
             return self.send_json({"ok":True})
+        if path in PAID and "replay_only" in data:
+            if data.get("replay_only") is not True or "confirm" in data:
+                raise ValueError("恢复请求不得携带付费确认")
+            return self.send_json(self.server.ledger.replay(self.session,path,data,only=True))
         if "site" in data:
             data["site"] = valid.site(data["site"])
         if path not in PAID:
@@ -1936,7 +2001,7 @@ class Handler(BaseHTTPRequestHandler):
             data["asin"] = valid.asin(data.get("asin"))
         if path == "/api/asin/batch":
             data["asins"] = list(dict.fromkeys(valid.asin(x) for x in
-                        valid.rows(data.get("asins"),"批量分析",20,minimum=1)))
+                        valid.rows(data.get("asins"),"批量分析",100,minimum=1)))
         if path == "/api/search":
             valid.validate_search(data)
         if not _mutations.acquire(blocking=False):
@@ -1960,6 +2025,14 @@ class Handler(BaseHTTPRequestHandler):
             provider=sf if source=="sorftime" else xy
             if not provider and (sf or xy) and path not in sorftime.EXCLUSIVE:
                 raise ValueError("所选数据源未配置")
+            if path in ("/api/search","/api/category-trend") and provider and data.get("category_name"):
+                data["category_name"]=" ".join(valid.text(data["category_name"],"类目名称",500).split())
+                if not data.get("category_id"):
+                    if source!="xydc":
+                        raise ValueError("请先选择本站点的 Sorftime 类目，本次未扣费")
+                    with closing(db()) as conn:
+                        data["category_id"]=observations.resolve_name(conn,data["site"],data["category_name"])
+                        data["category_origin"]="xydc"
             if path in ("/api/search","/api/category-trend") and data.get("category_id") and provider:
                 with closing(db()) as conn:
                     categories.resolve_selection(BASE, conn, data, source)
@@ -1968,19 +2041,22 @@ class Handler(BaseHTTPRequestHandler):
             self._pool_snapshot=provider
             self._source=source
             self._show_source=bool(sf or "source" in data)
-            gate=self.server.provider_locks[source]
-            if not gate.acquire(blocking=False):
-                raise LedgerError("该数据源已有任务执行中")
-            # Unconfirmed live requests only preview a price or read the cache.
-            # Demo operations can still save history, evidence and monitoring rows.
-            if data.get("confirm") or provider is None:
+            gate = None
+            if data.get("confirm") and provider is not None:
+                gate=self.server.provider_locks[source]
+                if not gate.acquire(blocking=False):
+                    raise LedgerError("该数据源已有任务执行中")
+            if gate or provider is None:
                 self.server.revision+=1
+            if provider is None:
+                return self.paid_request(path,data,provider)
         finally:
             _mutations.release()
         try:
             return self.paid_request(path,data,provider)
         finally:
-            gate.release()
+            if gate:
+                gate.release()
 
     def paid_request(self,path,data,provider):
         source=self._source
@@ -1992,10 +2068,35 @@ class Handler(BaseHTTPRequestHandler):
             if str(data.get("category_id","")).startswith("demo_"):
                 raise ValueError("请先重新选择真实类目")
         ledger = self.server.ledger
+        self._storage_warning = ""
+        self._acquired = []
         if data.get("confirm"):
-            self._meter, cached = ledger.claim(self.session, path, data, provider, source, version)
+            cached = ledger.replay(self.session,path,data,source,version)
             if cached is not None:
                 return self.send_json(cached)
+            if not provider:
+                raise LedgerError("已切换到演示模式，未执行")
+            # Rebuild and compare the actual plan, including mutable candidate rows,
+            # before consuming either the quote or the request id.
+            draft = {k:v for k,v in data.items() if k not in
+                     ("confirm","confirm_token","max_credits","max_points","request_id")}
+            preview,status = self._capture(lambda: self._dispatch(path,draft))
+            if status >= 400:
+                return self.send_json(preview,status)
+            estimate,_ = ledger.preflight(self.session,path,data,provider,source,version,preview)
+            if source=="sorftime":
+                self._before = provider.balance()
+                if self._before < estimate:
+                    raise LedgerError("Sorftime 可用余额不足",400)
+            elif isinstance(provider,TokenPool):
+                provider.select("",{},1)
+                if path=="/api/category-search" and not any(t.get("name")=="search_market_insight_categories"
+                                                             for t in provider.list_tools()[0]):
+                    raise PrecheckError("没有可用类目搜索工具，未派发")
+            self._meter,cached = ledger.claim(self.session,path,data,provider,source,version)
+            if cached is not None:
+                return self.send_json(cached)
+            self._meter.observer = lambda name,args,raw:self._observe(data,name,args,raw)
         try:
             obj, status = self._capture(lambda: self._dispatch(path, data))
             if self._show_source:
@@ -2004,11 +2105,101 @@ class Handler(BaseHTTPRequestHandler):
                 if self._meter is not None:
                     raise LedgerError("报价变化，请重新确认")
                 obj = ledger.quote(self.session, path, data, obj, source, version)
+            if obj.get("cached"):
+                obj.pop("actual_cost_num",None)
+                obj["actual_cost"]=0
         except Exception as exc:
-            obj, status = _error_response(exc)
-        if self._meter is not None:
-            obj = ledger.finish(data["request_id"], self._meter, obj, status)
+            if self._acquired and isinstance(exc,(sqlite3.Error,OSError,storage.StorageError)):
+                obj,status = dict(acquired=self._acquired,mode="real"),200
+                self._warn_storage()
+            else:
+                obj, status = _error_response(exc)
+        meter=self._meter
+        if meter is not None:
+            rid=data["request_id"]
+            if meter.precheck_error and not meter.charges:
+                ledger.unclaim(rid,meter)
+                raise PrecheckError("预检失败，未派发付费请求，报价在有效期内可重用")
+            if source=="sorftime" and meter.charges:
+                try:
+                    meter.audit_balance_delta=self._before-provider.balance()
+                except Exception:
+                    LOG.warning("Sorftime 余额变动暂不可用")
+            if self._storage_warning:
+                obj.update(storage_warning=self._storage_warning)
+            try:
+                obj = ledger.finish(rid,meter,obj,status)
+            except (sqlite3.Error,OSError,storage.StorageError,LedgerError):
+                self._warn_storage()
+                obj.update(storage_warning=self._storage_warning,request_id=rid,actual_cost=meter.subtotal(),
+                           job_status="unknown",cost_source="estimated" if meter.estimated else "receipt")
+            try:
+                self.server.reconciler.schedule(rid,meter)
+            except Exception:
+                LOG.warning("免费对账未排期")
         return self.send_json(obj, status)
+
+    def _warn_storage(self):
+        self._storage_warning="已取得上游结果，本机记录未完整保存，请立即导出本次数据并核对账单，勿重复付费。"
+        LOG.warning("付费后本地写入不完整")
+
+    @contextmanager
+    def _persist(self):
+        try:
+            yield
+        except Exception:
+            if not self._meter or not self._meter.charges:
+                raise
+            self._warn_storage()
+
+    def _history(self,*args,**kwargs):
+        with self._persist():
+            add_history(*args,**kwargs)
+
+    def _evidence(self,*args):
+        with self._persist():
+            self._save_evidence(*args)
+
+    def _observe(self,d,tool,args,raw):
+        sf=self._source=="sorftime"
+        value=sorftime.clean_business(raw) if sf else tool_result_payload(raw)
+        self._acquired.append(dict(tool=tool,data=value))
+        if tool not in {"get_asin_info","get_asin_traffic","get_asin_orders_last_30_days",
+                        "get_asin_order_trends","get_asin_info_trends","search_products","product_search",
+                        "product_detail","product_trend","potential_product","category_products",
+                        "category_low_price_products","category_low_price_search"}:
+            return
+        with self._persist():
+            site=args.get("country") or args.get("amz_site") or d["site"]
+            if site=="GB":
+                site="UK"
+            data={}
+            products=[]
+            if tool in ("get_asin_order_trends","get_asin_info_trends","product_trend"):
+                data[args["asin"]]={"series":value}
+            elif sf:
+                products=normalize_sorftime_products(value)
+                if tool=="product_detail":
+                    products=[p for p in products if p["asin"]==args.get("asin")]
+            else:
+                keys=args.get("asins",[])
+                for row in info_entities(value):
+                    key=_text(_pick(row,["asin","primaryAsin","ASIN","product_asin"])).strip().upper()
+                    if not key and len(keys)==1:
+                        key=keys[0]
+                    if ASIN_RE.fullmatch(key) and (not keys or key in keys):
+                        data[key]={**row,"asin":key}
+                products=normalize_search_products(list(data.values()))
+                for item in products:
+                    row=data.get(item["asin"],{})
+                    if tool=="get_asin_orders_last_30_days":
+                        item["orders_last_30_days"]=order_count(row)
+                        item.pop("monthly_sales",None)
+                    if tool in ("search_products","get_asin_traffic"):
+                        item.update(traffic_shares(row))
+            if data or products:
+                with _db_lock,closing(db()) as conn,conn:
+                    observations.save(conn,self._source,site,tool,data,products,now(),d["request_id"])
 
     def _capture(self, fn):
         result = []
@@ -2027,6 +2218,10 @@ class Handler(BaseHTTPRequestHandler):
                 and bool(get_sorftime() or load_tokens()))
 
     def _dispatch(self, path, data):
+        if path == "/api/metrics/event":
+            with _db_lock, closing(db()) as conn,conn:
+                result=observations.event(conn,data,now())
+            return self.send_json(result)
         if path == "/api/app/update/install":
             return self.send_json(updater.install(self.update_enabled(),data,getattr(self.server,"exit_app",None)))
         if path == "/api/categories/tree/sync":
@@ -2034,7 +2229,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/ai/run","/api/ai/cli/canary"):
             return self.api_cli(path,data)
         if path in ("/api/sorftime/potential","/api/sorftime/low-price","/api/sorftime/demand",
-                    "/api/voc/fetch","/api/compliance/patent-search") or getattr(self,"_source",None)=="sorftime":
+                    "/api/voc/fetch","/api/compliance/patent-search") or (getattr(self,"_source",None)=="sorftime" and
+                    path not in ("/api/asin/batch","/api/candidates/monitor")):
             return self.api_sorftime(path,data)
         if path == "/api/settings":
             return self.api_settings(data)
@@ -2244,6 +2440,9 @@ class Handler(BaseHTTPRequestHandler):
         canon = {k: f.get(k) for k in ("site","keyword","category_keyword","category_id","price_min","price_max",
                  "sales_min","sales_max","rating_min","listing_days_max","traffic","limit","size_tier",
                  "size_max_cm","size_max_kg","exclude_brands","exclude_asins","force_refresh")}
+        for key in ("category_name","reviews_max","fulfillment","pushdown_exclude_terms"):
+            if f.get(key) not in valid.MISSING:
+                canon[key]=f[key].casefold() if key=="category_name" else f[key]
         detailed = f.get("include_filtered") is True or self._source=="sorftime"
         if detailed:
             canon["include_filtered"]=True
@@ -2254,7 +2453,7 @@ class Handler(BaseHTTPRequestHandler):
             extra = filtered_payload(removed) if detailed else {}
             dropped = len(DEMO_PRODUCTS) - len(products)
             products = products[:limit]
-            add_history("search", f"盲选(演示) 返回{len(products)}", "demo", "0",
+            self._history("search", f"盲选(演示) 返回{len(products)}", "demo", "0",
                         {**extra,"filters": f, "products": products, "organic_unit":"percent"}, tool="demo", actual_cost=0)
             return self.send_json({**extra,"mode": "demo", "demo": True, "products": products, "count": len(products),
                                    "filtered_out": dropped, "actual_cost":0, "site":f["site"], "message":"演示数据，不是真实西柚数据。"})
@@ -2311,11 +2510,11 @@ class Handler(BaseHTTPRequestHandler):
                "filtered_out":dropped,"enriched":enriched,"actual_cost":actual,"estimated_cost":est,
                "token_label":entry["label"],"cached":False,"warnings":warnings}
         if not warnings:
-            with _db_lock, closing(db()) as conn, conn:
+            with self._persist(), _db_lock, closing(db()) as conn, conn:
                 conn.execute("DELETE FROM search_cache WHERE created_at < ?",
                              ((datetime.now()-timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S"),))
                 conn.execute("INSERT OR REPLACE INTO search_cache VALUES(?,?,?)",(phash,safe_json(out),now()))
-        add_history("search",f"盲选 返回{len(products)}","real",est,
+        self._history("search",f"盲选 返回{len(products)}","real",est,
                     {**extra,"filters":{**canon,"category_name":f.get("category_name")},"products":products,
                      "warnings":warnings,"organic_unit":"percent"},tool="search_products",token_label=entry["label"],
                     status="部分完成" if warnings else "完成", actual_cost=actual)
@@ -2346,8 +2545,8 @@ class Handler(BaseHTTPRequestHandler):
                 organic = sample["organic_ratio"]/100
                 payload["sections"]["get_asin_traffic"].update(organic_ratio=organic,ad_ratio=round(1-organic,4))
                 payload["sections"]["get_asin_orders_last_30_days"]["orders_last_30_days"] = sample["monthly_sales"]
-            self._save_evidence(asin,site,"demo",payload)
-            add_history("asin",f"深度分析(演示) {asin}","demo","0",payload,tool="demo",actual_cost=0)
+            self._evidence(asin,site,"demo",payload)
+            self._history("asin",f"深度分析(演示) {asin}","demo","0",payload,tool="demo",actual_cost=0)
             return self.send_json(payload)
         today = date.today()
         first = today.replace(day=1)
@@ -2402,12 +2601,12 @@ class Handler(BaseHTTPRequestHandler):
                    "product":product,"estimated_cost":est,"actual_cost":actual,"section_times":stamps,
                    "reused_segments":list(reused)}
         if len(sections)>len(reused):
-            self._save_evidence(asin,site,"real",payload)
+            self._evidence(asin,site,"real",payload)
         elif reused and prev:
             payload["evidence_id"] = prev.get("evidence_id")
         if not sections:
             payload["error"] = "未取得可用证据，请先查看任务和上游账单"
-        add_history("asin",f"深度分析 {asin} 成功{len(sections)}/{len(plan)}","real",est,payload,
+        self._history("asin",f"深度分析 {asin} 成功{len(sections)}/{len(plan)}","real",est,payload,
                     tool=",".join(sections),token_label="、".join(sorted(set(labels))),
                     status=("失败" if not sections else "部分失败" if errors else "完成"),actual_cost=actual)
         return self.send_json(payload,200 if sections else 502)
@@ -2562,7 +2761,7 @@ class Handler(BaseHTTPRequestHandler):
                "brief":build_research_brief(asin,payload,candidate),
                "prompt":build_codex_prompt(asin,payload,candidate,question),
                "citations":citations,"evidence_id":payload.get("evidence_id"),"actual_cost":0}
-        add_history("research",f"证据研究 {site} {asin} {question[:40]}",mode,"0",out,tool="evidence-qa",actual_cost=0)
+        self._history("research",f"证据研究 {site} {asin} {question[:40]}",mode,"0",out,tool="evidence-qa",actual_cost=0)
         return self.send_json(out)
 
     def _save_evidence(self, asin, site, mode, payload):
@@ -2618,11 +2817,11 @@ class Handler(BaseHTTPRequestHandler):
         options = parse_category_options(payload)
         if not options:
             return self.send_json({"error": "类目搜索没有返回可用类目，请换个类目名再试。"}, 502)
-        with _db_lock, closing(db()) as conn, conn:
+        with self._persist(), _db_lock, closing(db()) as conn, conn:
             conn.execute("INSERT OR REPLACE INTO category_cache VALUES(?,?,?,?)",
                          (site, query.lower(), json.dumps(options, ensure_ascii=False), now()))
         actual = actual_cost_of(payload)
-        add_history("category", f"类目搜索 {query} 返回{len(options)}", "real", "预计最多约 50 Credits",
+        self._history("category", f"类目搜索 {query} 返回{len(options)}", "real", "预计最多约 50 Credits",
                     {"query":query,"site":site,"options":options}, tool="search_market_insight_categories",
                     token_label=entry["label"], actual_cost=actual)
         return self.send_json({"options":options,"site":site,"mode":"real","cached":False,"actual_cost":actual})
@@ -2705,7 +2904,7 @@ class Handler(BaseHTTPRequestHandler):
             detail["coupon"] = coupon
         if not errors:
             detail["_complete_v3"] = True
-            with _db_lock, closing(db()) as conn, conn:
+            with self._persist(), _db_lock, closing(db()) as conn, conn:
                 conn.execute("INSERT OR REPLACE INTO detail_cache VALUES(?,?,?,?)",
                              (asin,site,safe_json(detail),now()))
         actual = pool.subtotal()
@@ -2713,42 +2912,166 @@ class Handler(BaseHTTPRequestHandler):
                "actual_cost":actual,"unavailable_note":note}
         if not sections:
             out["error"] = "补查未取得数据，未写入缓存。请先核对任务记录"
-        add_history("detail",f"更多数据补查 {site} {asin}","real",f"预计约 {estimate} Credits",
+        self._history("detail",f"更多数据补查 {site} {asin}","real",f"预计约 {estimate} Credits",
                     out,tool="detail",actual_cost=actual,status="完成" if not errors else "部分失败" if sections else "失败")
         return self.send_json(out,200 if sections else 502)
 
-    def api_asin_batch(self, d):
-        asins,site = d["asins"],d["site"]
-        provider = self.provider()
-        force = d.get("force_refresh",False)
-        plans, items, estimate = {}, [], 0
+    def api_asin_batch(self,d):
+        asins,site=d["asins"],d["site"]
+        pool=self.provider()
+        sf=self._source=="sorftime"
+        force=d.get("force_refresh",False)
+        parents={}
+        for row in valid.rows(d.get("parents",[]),"父体映射",100,mappings=True):
+            asin=valid.asin(row.get("asin"))
+            if valid.site(row.get("site"))!=site or asin not in asins or asin in parents or not row.get("site"):
+                raise ValueError("请仅提交本批同站点一个商品一条的父体映射")
+            parents[asin]=valid.asin(row.get("parent_asin"))
+        plans,items,existing={},[],{}
+        estimate=0
         for asin in asins:
-            existing = self._reuse(asin,site,force)[1] if provider else {}
-            names = [name for name in ASIN_COST if name not in existing] if provider else []
-            amount = sum(ASIN_COST[n] for n in names)
-            plans[asin] = names
-            estimate += amount
-            items.append({"label":asin,"quantity":1,"unit_cost":amount,"subtotal":amount,"cached":not names})
-        token = confirm_token("batch",{"plans":plans,"site":site})
+            prev,reused,times=None,{},{}
+            plan=[]
+            if pool and sf:
+                prev=None if force else self._latest_evidence(asin,site,"real")
+                if (prev and prev.get("provider")=="sorftime" and not prev.get("errors")
+                        and age_seconds(prev["created_at"])<86400):
+                    reused,times=prev["sections"],prev.get("section_times",{})
+                else:
+                    plan=sorftime.plan("/api/asin",dict(asin=asin,site=site))
+            elif pool:
+                prev,reused,times=self._reuse(asin,site,force)
+                plan=[(name,None,c) for name,c in ASIN_COST.items() if name not in reused]
+            existing[asin]=(prev,dict(reused),dict(times))
+            plans[asin]=plan
+            amount=sum(c for _,_,c in plan)
+            estimate+=amount
+            items.append(dict(label=asin,quantity=1,unit_cost=amount,subtotal=amount,cached=not plan))
+        token=confirm_token("batch",dict(plans=plans,site=site,parents=parents))
+        unit="Sorftime Points" if sf else "Credits"
         if estimate and not d.get("confirm"):
-            return self.send_json({"needs_confirmation":True,"confirm_token":token,"breakdown":items,
-                                   "estimated_cost":f"预计 {estimate} Credits（按未命中证据段计）",
-                                   "estimated_cost_num":estimate,"summary":f"{site} 站批量分析 {len(asins)} 个商品"})
+            return self.send_json(dict(needs_confirmation=True,confirm_token=token,breakdown=items,
+                estimated_cost=f"预计 {estimate} {unit}（按未命中证据段计）",estimated_cost_num=estimate,
+                summary=f"{site} 站批量分析 {len(asins)} 个商品",**({"billing_unit":"points"} if sf else {})))
         if estimate and d.get("confirm_token")!=token:
             raise LedgerError("批量分析计划变化，请重新确认")
-        results = []
-        for asin in asins:
-            sub = {"asin":asin,"site":site,"force_refresh":force,"confirm":bool(plans[asin]),
-                   "confirm_token":confirm_token("asin",{"asin":asin,"site":site,"tools":plans[asin]})}
-            resp,status = self._capture(lambda:self.api_asin(sub))
-            ok = status<400 and not (resp.get("errors") or resp.get("needs_confirmation"))
-            error = resp.get("error") or "；".join(dict.fromkeys((resp.get("errors") or {}).values()))
-            results.append({"asin":asin,"site":site,"ok":ok,"error":error,"cached":bool(resp.get("cached")),
-                            "evidence_id":resp.get("evidence_id"),"sections_count":len(resp.get("sections") or {}),
-                            "actual_cost":resp.get("actual_cost")})
-        return self.send_json({"results":results,"mode":"real" if provider else "demo",
-                               "failed":sum(not r["ok"] for r in results),"cached":bool(provider and not estimate),
-                               "actual_cost":self._meter.subtotal() if self._meter else 0})
+        info,traffic,orders,trends,words,ads=ASIN_COST
+        allocations={a:[] for a in asins}
+        batches={}
+        if pool and not sf:
+            for name in (info,traffic,orders):
+                keys=[a for a in asins if any(n==name for n,_,_ in plans[a])]
+                batches[name]=batch_entities(pool,name,site,keys,ASIN_COST[name],100,allocations)
+        today=date.today().replace(day=1)
+        first=today
+        for _ in range(6):
+            first=(first-timedelta(days=1)).replace(day=1)
+        def ad_scope(section,a):
+            data=_dict(_dict(section).get("data",section))
+            scope=_dict(data.get("scope"))
+            parent=_text(scope.get("parentAsin") or data.get("parentAsin")).upper()
+            if not ASIN_RE.fullmatch(parent):
+                parent=parents.get(a)
+            if not parent:
+                return
+            parents[a]=parent
+            # Only explicit members are evidence. A truncated scope says nothing about absent children.
+            for child in _items(scope.get("includedVariationAsins") or data.get("includedVariationAsins")):
+                key=_text(child).upper()
+                if key in plans:
+                    parents.setdefault(key,parent)
+            shared[parent]=section
+        shared={}
+        for a in asins:
+            _,cached,_=existing[a]
+            item=batches.get(info,{}).get(a) or matching_entity(cached.get(info),a)
+            parent=_text(_pick(item,["parentAsin","parent_asin"])).upper()
+            if ASIN_RE.fullmatch(parent):
+                parents[a]=parent
+        results=[]
+        for a in asins:
+            prev,sections,times=existing[a]
+            reused=list(sections)
+            errors={}
+            states={n:"cached" for n in sections}
+            if not pool:
+                demo,_=self._capture(lambda:self.api_asin(dict(asin=a,site=site)))
+                sections=demo["sections"]
+                states={n:"demo" for n in sections}
+            for name,args,cost in plans[a]:
+                try:
+                    if name in batches:
+                        entity=batches[name].get(a)
+                        if not entity:
+                            raise MCPError("批次未返回匹配 ASIN")
+                        section={"data":{"entities":[entity]}}
+                    elif name==ads and parents.get(a) in shared:
+                        sections[name]=shared[parents[a]]
+                        times[name]=now()
+                        states[name]="shared"
+                        continue
+                    else:
+                        if not sf:
+                            args={"country":site,"asin":a}
+                            if name==trends:
+                                args.update(start_month=first.strftime("%Y-%m"),
+                                            end_month=(today-timedelta(days=1)).strftime("%Y-%m"))
+                            elif name==words:
+                                args.update(page=1,page_size=20)
+                        value,entry=pool.call_tool(name,args,cost)
+                        allocations[a].append((entry["label"],pool.charges[-1]))
+                        section=sorftime.clean_business(value) if sf else tool_result_payload(value)
+                        if (not section or _dict(section).get("error") or _dict(section).get("success") is False
+                                or ("data" in _dict(section) and not section["data"])):
+                            raise MCPError("未返回可用证据")
+                        if name=="product_detail" and not any(p["asin"]==a for p in normalize_sorftime_products(section)):
+                            raise MCPError("未取得匹配商品")
+                        if name==ads:
+                            ad_scope(section,a)
+                    sections[name],times[name],states[name]=section,now(),"ok"
+                except (MCPError,LedgerError,sorftime.ServiceError) as exc:
+                    errors[name],states[name]=str(exc),"failed"
+            if not pool:
+                product=demo["product"]
+            elif sf:
+                product=next((p for p in normalize_sorftime_products(sections.get("product_detail")) if p["asin"]==a),{})
+                if not product.get("image"):
+                    product["image"]=sorftime.first_image(sections.get("product_content"))
+            else:
+                product=product_info(sections.get(info),a)
+                product.update(traffic_shares(matching_entity(sections.get(traffic),a)))
+                n=order_count(matching_entity(sections.get(orders),a))
+                if n is not None:
+                    product.update(monthly_sales=n,orders_last_30_days=n)
+                if a in parents:
+                    product["parent_asin"]=parents[a]
+            charges=[v for label,v in allocations[a]]
+            actual=None if None in charges else round(math.fsum(charges),8)
+            amount=sum(c for _,_,c in plans[a])
+            payload=dict(asin=a,site=site,product=product,mode="real" if pool else "demo",sections=sections,
+                         errors=errors,section_times=times,reused_segments=reused,actual_cost=actual,
+                         section_status=states,provider=self._source,estimated_cost=f"预计约 {amount} {unit}",
+                         cost_source="estimated" if sf and self._meter and self._meter.estimated else "receipt")
+            if sf:
+                payload["billing_unit"]="points"
+            eid=(prev or {}).get("evidence_id") if pool else demo.get("evidence_id")
+            if pool and plans[a]:
+                if len(sections)>len(reused):
+                    self._evidence(a,site,"real",payload)
+                    eid=payload.get("evidence_id")
+                self._history("asin",f"深度分析 {a} 成功{len(sections)}/{len(states)}","real",
+                    payload["estimated_cost"],payload,tool=",".join(sections),
+                    token_label="、".join(sorted({label for label,_ in allocations[a]})),
+                    status="部分失败" if errors else "完成",actual_cost=actual)
+            result=dict(asin=a,site=site,ok=not errors,error="；".join(dict.fromkeys(errors.values())),
+                        cached=bool(pool and not plans[a]),evidence_id=eid,sections_count=len(sections),
+                        actual_cost=actual,section_status=states,product=product)
+            if self._storage_warning:
+                result["sections"]=sections
+            results.append(result)
+        return self.send_json(dict(results=results,mode="real" if pool else "demo",
+                              failed=sum(not r["ok"] for r in results),cached=bool(pool and not estimate),
+                              actual_cost=self._meter.subtotal() if self._meter else 0))
 
     def api_candidates_batch(self, d):
         products = valid.rows(d.get("products"),"候选商品",5000,mappings=True,minimum=1)
@@ -2786,19 +3109,26 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("请每批勾选不超过 500 个监控商品")
         pool = self.provider()
         mode = "real" if pool else "demo"
+        sf=self._source=="sorftime"
+        cost_each=sorftime.PRICES["product_detail"] if sf else 5
+        cap=SORFTIME_CAP if sf else SERVER_CAP
+        currency="Sorftime Points" if sf else "Credits"
         for row in rows:
             row["asin"], row["site"] = valid.asin(row["asin"]),valid.site(row["site"])
-            if pool:
+            if pool and sf:
+                sorftime.build_args("product_detail",row["site"],dict(asin=row["asin"]))
+            elif pool:
                 check_xydc_site(row["site"])
             if pool and (valid.DEMO.fullmatch(row["asin"]) or row["source"]=="demo"):
                 raise ValueError("请先取消勾选或关闭示例商品的监控")
-        est_num = 5 * len(rows)
-        if pool and est_num > SERVER_CAP:
-            return self.send_json({"error": f"超过单次查询上限，请每批勾选不超过 {SERVER_CAP // 5} 条"}, 400)
+        est_num = cost_each * len(rows)
+        if pool and est_num > cap:
+            return self.send_json({"error": f"超过单次查询上限，请每批勾选不超过 {cap // cost_each} 条"}, 400)
         token = confirm_token("monitor", {"ids": sorted((r["id"],r["site"],r["asin"]) for r in rows)})
         if pool is not None and not d.get("confirm"):
             return self.send_json({"needs_confirmation": True, "confirm_token": token,
-                                   "estimated_cost": f"预计约 {est_num} Credits（{len(rows)} 个候选，含排名）",
+                                   "estimated_cost": f"预计约 {est_num} {currency}（{len(rows)} 个候选，含排名）",
+                                   **({"billing_unit":"points"} if sf else {}),
                                    "estimated_cost_num": est_num})
         if pool is not None and d.get("confirm_token") != token:
             return self.send_json({"error": "监控对象已变化，请重新确认。"}, 400)
@@ -2806,7 +3136,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("已选商品超过确认额度，请减少勾选数量")
         results, warnings = [], []
         batches = {}
-        if pool:
+        if pool and not sf:
             for site in dict.fromkeys(r["site"] for r in rows):
                 keys = [r["asin"] for r in rows if r["site"]==site]
                 for name,unit in (("get_asin_info",2),("get_asin_orders_last_30_days",1)):
@@ -2816,7 +3146,17 @@ class Handler(BaseHTTPRequestHandler):
             snap = {k:(None if pool else row.get(k)) for k in ("price","monthly_sales","rating","reviews")}
             snap.update(bsr_small=None,bsr_big=None)
             errors = []
-            if pool:
+            if pool and sf:
+                try:
+                    args=sorftime.build_args("product_detail",site,dict(asin=asin))
+                    raw,_=pool.call_tool("product_detail",args,estimated_cost=cost_each)
+                    product=next((p for p in normalize_sorftime_products(raw) if p["asin"]==asin),{})
+                    snap.update({k:product.get(k) for k in snap})
+                    if not product:
+                        errors.append("未返回匹配商品")
+                except (sorftime.ServiceError,MCPError,LedgerError) as exc:
+                    errors.append(str(exc))
+            elif pool:
                 for name,args,cost in (("get_asin_info",{"asins":[asin],"country":site},2),
                                        ("get_asin_bsr",{"asin":asin,"country":site},2),
                                        ("get_asin_orders_last_30_days",{"asins":[asin],"country":site},1)):
@@ -2850,7 +3190,8 @@ class Handler(BaseHTTPRequestHandler):
                 results.append({**snap,"site":site,"asin":asin,"error":"未取得数据，未写入快照","delta":{}})
                 continue
             stamp = now()
-            with _db_lock, closing(db()) as conn, conn:
+            prev=None
+            with self._persist(), _db_lock, closing(db()) as conn, conn:
                 prev = conn.execute("SELECT * FROM candidate_snapshots WHERE asin=? AND site=? AND mode=? "
                                     "ORDER BY id DESC LIMIT 1",(asin,site,mode)).fetchone()
                 conn.execute("INSERT INTO candidate_snapshots(asin,site,price,monthly_sales,rating,reviews,"
@@ -2867,8 +3208,8 @@ class Handler(BaseHTTPRequestHandler):
         failed = sum(bool(r.get("error")) for r in results)
         actual = pool.subtotal() if pool else 0
         out = {"results":results,"actual_cost":actual,"failed":failed,"mode":mode,"warnings":warnings}
-        add_history("monitor",f"候选监控刷新 {len(results)-failed}/{len(results)} 个",mode,
-                    f"预计约 {est_num} Credits" if pool else "0",out,tool="monitor",actual_cost=actual,
+        self._history("monitor",f"候选监控刷新 {len(results)-failed}/{len(results)} 个",mode,
+                    f"预计约 {est_num} {currency}" if pool else "0",out,tool="monitor",actual_cost=actual,
                     status="部分失败" if failed or warnings else "完成")
         return self.send_json(out)
 
@@ -2885,7 +3226,7 @@ class Handler(BaseHTTPRequestHandler):
                 prod["sales_mom"] = 0.05
             out = {**aggregate_category(products,cat_name or "示例类目",site),"mode":"demo","actual_cost":0,
                    "category_id":cat_id,"note":"演示：使用全部示例商品演示聚合，不代表所选类目的真实数据。"}
-            add_history("trend",f"类目趋势(演示) {cat_name}","demo","0",out,tool="demo",actual_cost=0)
+            self._history("trend",f"类目趋势(演示) {cat_name}","demo","0",out,tool="demo",actual_cost=0)
             return self.send_json(out)
         token = confirm_token("catrend", {"site": site, "category_id": cat_id})
         if not d.get("confirm"):
@@ -2900,7 +3241,7 @@ class Handler(BaseHTTPRequestHandler):
         products = normalize_search_products(payload)[:20]
         actual = pool.subtotal()
         out = {**aggregate_category(products,cat_name,site),"actual_cost":actual,"mode":"real","category_id":cat_id}
-        add_history("trend",f"类目趋势 {cat_name} 采样{len(products)}","real","预计约 20 Credits",
+        self._history("trend",f"类目趋势 {cat_name} 采样{len(products)}","real","预计约 20 Credits",
                     out,tool="search_products",token_label=entry["label"],actual_cost=actual)
         return self.send_json(out)
 
@@ -3215,7 +3556,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.server.revision != start_rev:
                     raise LedgerError("本地数据已变化，已丢弃本次 AI 结果",409)
                 if not out["degraded"]:
-                    add_history("ai",f"AI 分析 {site} {asin}","local","0",out,tool=engine,actual_cost=0)
+                    self._history("ai",f"AI 分析 {site} {asin}","local","0",out,tool=engine,actual_cost=0)
                     self.server.revision+=1
             return self.send_json(out)
         finally:
@@ -3282,28 +3623,18 @@ class Handler(BaseHTTPRequestHandler):
                 breakdown=[dict(label=t,quantity=1,unit_cost=c,subtotal=c) for t,a,c in plan]))
         if d["confirm_token"]!=token or not self._meter:
             raise LedgerError("报价已变化，请重新确认")
-        before=sf.balance()
-        if before<estimated:
-            raise LedgerError("Sorftime 可用余额不足",400)
         sections={}
         pages=[]
-        try:
-            for name,args,cost in plan:
-                value,_=self._meter.call_tool(name,args,cost)
-                value=sorftime.clean_business(value)
-                sections[name]=value
-                if name=="product_search":
-                    pages.append(value)
-                    if len(normalize_sorftime_products(value))<20:
-                        break
-                if name=="product_detail" and not any(p["asin"]==asin for p in normalize_sorftime_products(value)):
-                    raise sorftime.ServiceError("商品信息与 ASIN 不匹配，已停止后续调用，请核对账单")
-        finally:
-            if self._meter.used:
-                try:
-                    self._meter.audit_balance_delta=before-sf.balance()
-                except sorftime.ServiceError:
-                    pass
+        for name,args,cost in plan:
+            value,_=self._meter.call_tool(name,args,cost)
+            value=sorftime.clean_business(value)
+            sections[name]=value
+            if name=="product_search":
+                pages.append(value)
+                if len(normalize_sorftime_products(value))<20:
+                    break
+            if name=="product_detail" and not any(p["asin"]==asin for p in normalize_sorftime_products(value)):
+                raise sorftime.ServiceError("商品信息与 ASIN 不匹配，已停止后续调用，请核对账单")
         actual=self._meter.subtotal()
         out=dict(base,actual_cost=actual,estimated_cost=f"预计 {estimated} Sorftime Points",
                  token_label=sf.label)
@@ -3322,7 +3653,7 @@ class Handler(BaseHTTPRequestHandler):
                 item.update(site=site,source="real")
             out.update(products=products,count=len(products),filtered_out=dropped,enriched=0,warnings=[],
                        page_size=20,pages_fetched=len(pages))
-            with closing(db()) as conn,conn:
+            with self._persist(), closing(db()) as conn,conn:
                 conn.execute("INSERT OR REPLACE INTO search_cache VALUES(?,?,?)",(cache_key,safe_json(out),now()))
         elif path=="/api/categories/tree/sync":
             count=categories.save(BASE,site,first)
@@ -3331,7 +3662,7 @@ class Handler(BaseHTTPRequestHandler):
             options=parse_category_options(first)
             out.update(options=options)
             if options:
-                with closing(db()) as conn,conn:
+                with self._persist(), closing(db()) as conn,conn:
                     conn.execute("INSERT OR REPLACE INTO category_cache VALUES(?,?,?,?)",
                                  (cache_site,plan[0][1]["category_name"].lower(),safe_json(options),now()))
         elif path=="/api/category-trend":
@@ -3345,12 +3676,12 @@ class Handler(BaseHTTPRequestHandler):
             out.update(asin=asin,errors={},sections=sections)
             if path=="/api/asin":
                 out.update(product=product,reused_segments=[],section_times={k:now() for k in sections})
-                self._save_evidence(asin,site,"real",out)
+                self._evidence(asin,site,"real",out)
             else:
                 product["children"]=[p["asin"] for p in normalize_sorftime_products(sections["product_variations"])]
                 product["variants"]=len(product["children"]) or product.get("variants")
                 out.update(detail=product,unavailable_note="空值表示未取得")
-                with closing(db()) as conn,conn:
+                with self._persist(), closing(db()) as conn,conn:
                     conn.execute("INSERT OR REPLACE INTO detail_cache VALUES(?,?,?,?)",(asin,cache_site,safe_json(product),now()))
         elif path=="/api/voc/fetch":
             reviews=voc.sorftime_reviews(first,asin)
@@ -3367,7 +3698,7 @@ class Handler(BaseHTTPRequestHandler):
                        data=first,note="仅供人工核实，未通过知识产权门禁。")
         else:
             out.update(data=first)
-        add_history(kind,f"Sorftime {site} {kind} {asin or ''}","real",out["estimated_cost"],out,
+        self._history(kind,f"Sorftime {site} {kind} {asin or ''}","real",out["estimated_cost"],out,
                     tool=",".join(sections),token_label=sf.label,actual_cost=actual)
         return self.send_json(out)
 
@@ -3404,9 +3735,16 @@ def startup_backup():
         return
     folder = BASE / "backups"
     folder.mkdir(exist_ok=True)
-    backup = folder / ("pre-upgrade-%s.sqlite3" % datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
-    storage.backup_database(DB_PATH,backup)
-    for old in sorted(folder.glob("pre-upgrade-*.sqlite3"))[:-5]:
+    with closing(storage.connect(DB_PATH,readonly=True)) as conn:
+        current = conn.execute("PRAGMA user_version").fetchone()[0]
+    daily = folder / datetime.now().strftime("daily-%Y%m%d.sqlite3")
+    if current >= storage.SCHEMA_VERSION and daily.exists():
+        return
+    target = (folder / datetime.now().strftime("pre-upgrade-%Y%m%d-%H%M%S-%f.sqlite3")
+              if current < storage.SCHEMA_VERSION else daily)
+    storage.backup_database(DB_PATH,target)
+    snapshots = [*folder.glob("daily-*.sqlite3"), *folder.glob("pre-upgrade-*.sqlite3")]
+    for old in sorted(snapshots,key=lambda p:p.stat().st_mtime_ns)[:-5]:
         try:
             old.unlink()
         except OSError as err:
@@ -3464,6 +3802,7 @@ def create_server(host="127.0.0.1",port=0):
 
 def shutdown_server(server):
     """Call from the desktop UI thread, outside the serving loop."""
+    server.reconciler.close()
     server.cli.close()
     if getattr(server,"serving",False):
         server.shutdown()

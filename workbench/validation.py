@@ -124,6 +124,21 @@ def validate_tree(v, depth=0):
 
 
 def validate_search(f):
+    if f.get("reviews_max") not in MISSING:
+        f["reviews_max"]=number(f["reviews_max"],"评价数上限",0,10**9,True,True)
+    if f.get("fulfillment") not in (None,"","FBA","FBM","OTHER"):
+        raise ValueError("配送方式无效")
+    terms=f.get("pushdown_exclude_terms")
+    if terms is True:
+        terms=f.get("exclude_terms")
+    if isinstance(terms,str):
+        terms=[s.strip() for s in re.split("[,，;；\\n]",terms) if s.strip()]
+    if terms is not None and terms is not False:
+        values=rows(terms,"明确排除词",30,minimum=1)
+        if any(not isinstance(v,str) or not re.fullmatch(r"[\w]+(?:[ -][\w]+)*",v) or len(v)>64
+               or re.search(r"(?i)\b(?:or|and|not)\b",v) for v in values):
+            raise ValueError("仅限明确的排除词，请移除表达式、通配符及逻辑条件")
+        f["pushdown_exclude_terms"]=list(dict.fromkeys(values))
     for k in ("price_min","price_max","sales_min","sales_max","rating_min","listing_days_max"):
         if f.get(k) not in MISSING:
             number(f[k],k,maximum=5 if k=="rating_min" else 10**12,

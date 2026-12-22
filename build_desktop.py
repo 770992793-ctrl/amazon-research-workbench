@@ -36,7 +36,7 @@ def release_files(archive,version,sign_key=None):
     private=load_pem_private_key(path.read_bytes(),password=None)
     if not isinstance(private,Ed25519PrivateKey):
         raise ValueError("需要 Ed25519")
-    data=dict(version=version,min_supported_version="3.1.0",asset_name=archive.name,
+    data=dict(version=version,min_supported_version="3.2.0",asset_name=archive.name,
               sha256=digest,size=len(blob),published_at=datetime.now(timezone.utc).isoformat())
     data["signature"]=base64.b64encode(private.sign(updater.canonical(data))).decode()
     updater.verified_manifest(data,version,data["min_supported_version"])

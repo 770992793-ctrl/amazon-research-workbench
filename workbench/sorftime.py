@@ -5,14 +5,15 @@ import json
 from pathlib import Path
 import re
 import time
-import urllib.request
+from .transport import Transport
+from .ledger import PrecheckError
 from urllib.parse import urlencode, quote, quote_plus
 from . import security, validation as valid
 
 ENDPOINT = "https://mcp.sorftime.com/amazon"
 SCHEMAS = json.loads(Path(__file__).with_name("sorftime_core_schemas.json").read_text(encoding="utf-8-sig"))
 SITE_KEYS = ("amz_site","site","keyword_support_site","amz_seller_site")
-SORFTIME_PRICE_VERSION = "2026-12-22-v1"
+SORFTIME_PRICE_VERSION = "2026-12-22-v2"
 # Server-side estimate snapshot, not an assertion about the supplier's final bill.
 PRICES = {
     "common_usage_query":0, "category_tree":20, "product_search":5, "potential_product":5,
@@ -20,14 +21,14 @@ PRICES = {
     "category_name_search":5, "category_trend":5, "category_products":5,
     "consumer_demand_search":2, "consumer_demand_market_search":5,
     "unmet_demand_search_from_name":5, "unmet_demand_return_reasons":5,
-    "unmet_demand_review_insights":5, "product_detail":2, "product_content":1,
+    "unmet_demand_review_insights":5, "product_detail":3, "product_content":1,
     "product_trend":1, "product_variations":1, "product_traffic_terms":1,
     "product_sp_ad_structure":2, "product_reviews":2, "product_customers_say":2,
     "patent_search_from_keyword":60, "patent_request":150, "patent_search_from_image":450,
 }
 EXCLUSIVE = {"/api/categories/tree/sync","/api/sorftime/potential","/api/sorftime/low-price","/api/sorftime/demand",
              "/api/voc/fetch","/api/compliance/patent-search"}
-SHARED = {"/api/search","/api/category-search","/api/category-trend","/api/asin","/api/detail"}
+SHARED = {"/api/asin/batch","/api/candidates/monitor","/api/search","/api/category-search","/api/category-trend","/api/asin","/api/detail"}
 PATENTS = {"keyword":"patent_search_from_keyword","detail":"patent_request","image":"patent_search_from_image"}
 DEMAND = {"market":"consumer_demand_market_search","search":"consumer_demand_search",
           "unmet":"unmet_demand_search_from_name","returns":"unmet_demand_return_reasons",
@@ -274,11 +275,6 @@ def plan(path,d):
     return calls
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,*args,**kwargs):
-        return None
-
-
 def parse(response, request_id):
     remaining=12*1024**2
     def frames():
@@ -328,6 +324,7 @@ class Client:
     def __init__(self,label,key):
         self.label,self.key=label,key
         self.docs={}
+        self.transport=Transport(ENDPOINT+"?"+urlencode({"key":key}))
 
     def call_tool(self,name,arguments,estimated_cost=0):
         if name not in PRICES or estimated_cost!=PRICES[name]:
@@ -336,13 +333,14 @@ class Client:
             require_latest_category(arguments)
         payload={"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":arguments}}
         try:
-            request=urllib.request.Request(ENDPOINT+"?"+urlencode({"key":self.key}),
-                data=json.dumps(payload).encode(),headers={"Content-Type":"application/json",
-                "Accept":"application/json, text/event-stream","MCP-Protocol-Version":"2025-03-26"})
-            with urllib.request.build_opener(NoRedirect()).open(request,timeout=60) as response:
+            headers={"Content-Type":"application/json","Accept":"application/json, text/event-stream",
+                     "MCP-Protocol-Version":"2025-03-26"}
+            with self.transport.post(json.dumps(payload).encode(),headers) as response:
                 data,doc=parse(response,1)
             self.docs[name]=clean(doc,self.key)
             return clean(data,self.key),{"label":self.label}
+        except PrecheckError:
+            raise
         except Exception:
             raise ServiceError("Sorftime 调用失败，请核对授权与账单，未自动重试") from None
 

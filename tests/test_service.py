@@ -227,6 +227,9 @@ class ServiceTests(unittest.TestCase):
         self.r("/api/sourcing",{"asin":A,"supplier":"supplier"})
         self.r("/api/voc/analyze",{"asins":[A],"content":"1 star\nBroken"})
         old = self.r("/api/backup")
+        for name in ("product_facts","usage_metrics"):
+            self.assertEqual(old["data"].pop(name),[])
+            self.assertEqual(old["manifest"].pop(name),0)
         old["schema_version"]=2
         old.pop("sha256")
         for name,columns in app.backup.V3_FIELDS.items():
@@ -281,16 +284,19 @@ class ServiceTests(unittest.TestCase):
         self.fake.unknown = True
         result = self.r("/api/asin",self.confirm("/api/asin",{"asin":A}))
         self.assertIsNone(result["actual_cost"])
+        self.assertEqual(result["job_status"],"unknown")
+        self.assertEqual(len(result["sections"]),1)
         self.fake.unknown=False
         self.fake.over=True
         result = self.r("/api/asin",self.confirm("/api/asin",{"asin":B}))
         self.assertEqual(result["job_status"],"partial")
         self.assertEqual(len(result["sections"]),1)
-        self.assertEqual(self.r("/api/asin/batch",{"asins":[A,B]})["estimated_cost_num"],9)
+        self.assertEqual(self.r("/api/asin/batch",{"asins":[A,B]})["estimated_cost_num"],18)
         self.fake.over=False
         self.fake.fail="get_asin_bsr"
         result = self.r("/api/detail",self.confirm("/api/detail",{"asin":A}))
-        self.assertEqual(result["job_status"],"partial")
+        self.assertEqual(result["job_status"],"unknown")
+        self.assertIsNone(result["actual_cost"])
         self.assertTrue(self.r("/api/detail",{"asin":A})["needs_confirmation"])
 
     def test_concurrent_cancel(self):
@@ -399,11 +405,26 @@ class GoldenTests(unittest.TestCase):
         self.assertEqual(59,len(expected))
         self.assertEqual(expected.keys(),actual.keys())
         # Verify both checksums before adjusting only the mandatory version bump.
-        for group,v in ((actual,4),(expected,3)):
+        for group,v in ((actual,5),(expected,3)):
             bak=group["GET /api/backup"][0]
             self.assertEqual(bak.pop("sha256"),app.backup.digest(bak))
             self.assertEqual(v,bak.pop("schema_version"))
             self.assertEqual(v,group["POST /api/backup/import"][0].pop("version"))
+        bak=actual["GET /api/backup"][0]
+        preview=actual["POST /api/backup/import"][0]
+        for name in ("product_facts","usage_metrics"):
+            self.assertEqual(bak["data"].pop(name),[])
+            for counts in (bak["manifest"],preview["current"],preview["manifest"]):
+                self.assertEqual(counts.pop(name),0)
+        status=actual["GET /api/status"][0]
+        if os.name!="nt":
+            self.assertIs(status["token_encrypted"],False)
+            status["token_encrypted"]=True
+        for result in actual["POST /api/asin/batch"][1]["results"]:
+            self.assertEqual(result.pop("section_status"),dict.fromkeys(app.ASIN_COST,"ok"))
+            product=result.pop("product")
+            self.assertEqual((product["asin"],product["price"],product["organic_ratio"],product["monthly_sales"]),
+                             (result["asin"],25.5,70,580))
         for route in expected:
             with self.subTest(route=route):
                 self.assertEqual(json.dumps(expected[route],sort_keys=True),
@@ -441,7 +462,7 @@ class FakeSorftime:
                  "category_products":[product],"product_detail":product,"product_variations":[product],
                  "product_reviews":{"reviews":[{"star":2,"content":"broken"},{"star":2,"content":"broken"}]},
                  "product_customers_say":{"quality":"mixed"}}
-        return replies.get(name,{"sample":1,"trusted_delta":10000}),{"label":self.label,"trusted_delta":self.trusted}
+        return replies.get(name,{"sample":1,"trusted_delta":10000}),{"label":self.label,"trusted_delta":self.trusted or None}
 
 
 class ContractTests(unittest.TestCase):
@@ -464,8 +485,11 @@ class ContractTests(unittest.TestCase):
                 sf.build_args(tool,site,{})
         for site in ("JP","AU","IN","AE","BR","SA"):
             self.assertEqual(sf.build_args("product_search",site,{})["amz_site"],site)
-            with self.assertRaises(ValueError):
-                app.build_search_args({"site":site},2)
+            if site=="BR":
+                self.assertEqual(app.build_search_args({"site":site},2)["country"],"BR")
+            else:
+                with self.assertRaises(ValueError):
+                    app.build_search_args({"site":site},2)
 
     def test_required_descriptions_dates_and_endpoint(self):
         for tool,args in (("category_trend",{}),("unmet_demand_review_insights",{"demand_id":"x"}),
@@ -503,21 +527,19 @@ class ContractTests(unittest.TestCase):
             raw=": keepalive\n\ndata: {\"id\":2}\n\ndata: "+msg+"\n\n" if stream else msg
             response=io.BytesIO(raw.encode())
             response.headers={"Content-Type":"text/event-stream" if stream else "application/json"}
-            with patch.object(sf.urllib.request,"build_opener") as opener:
-                opener.return_value.open.return_value=response
+            with patch.object(client.transport,"post",return_value=response) as post:
                 self.assertEqual(30200,client.balance())
-                req=opener.return_value.open.call_args.args[0]
-                self.assertEqual("https://mcp.sorftime.com/amazon?key=only-fixture%26%3F",req.full_url)
-                self.assertNotIn("mcp-session-id",dict(req.header_items()))
-                self.assertEqual(json.loads(req.data)["params"],{"name":"common_usage_query","arguments":{}})
+                body,headers=post.call_args.args
+                self.assertEqual("https://mcp.sorftime.com/amazon?key=only-fixture%26%3F",
+                                 "https://"+client.transport.host+client.transport.path)
+                self.assertNotIn("mcp-session-id",{k.lower() for k in headers})
+                self.assertEqual(json.loads(body)["params"],{"name":"common_usage_query","arguments":{}})
                 self.assertEqual(client.docs["common_usage_query"]["url"],"?key=[已隐藏]")
-                self.assertIsNone(opener.call_args.args[0].redirect_request())
-        with patch.object(sf.urllib.request,"build_opener") as opener:
-            opener.return_value.open.side_effect=OSError("key="+secret)
+        with patch.object(client.transport,"post",side_effect=OSError("key="+secret)) as post:
             with self.assertRaises(sf.ServiceError) as caught:
                 client.balance()
             self.assertNotIn(secret,str(caught.exception))
-            self.assertEqual(opener.return_value.open.call_count,1)
+            self.assertEqual(post.call_count,1)
 
     def test_xydc_quota_and_int(self):
         args=app.build_search_args(dict(site="UK",sales_min=1,sales_max="50",listing_days_max=20),1)
@@ -538,7 +560,8 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(client.call_tool.call_args.args[0],"sample")
         with self.assertRaises(app.BatchRejected):
             pool.call_tool("get_asin_info",{"asins":[A,B,"B012345679"]},6)
-        self.assertEqual(client.call_tool.call_args.args[0],"get_account_credit_quota")
+        self.assertEqual(client.call_tool.call_args.args[0],"sample")
+        self.assertEqual(client.call_tool.call_count,2)
 
     def test_voc_star_boundaries(self):
         for line in ("If I could give 0 stars","100 star stickers","2 star lamps","here 3 stars",
@@ -816,8 +839,8 @@ class ContractTests(unittest.TestCase):
                 db.commit()
                 for _ in range(2):
                     app.storage.migrate(db)
-                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],4)
-                self.assertEqual(db.execute("SELECT * FROM paid_tasks").fetchone()[8:],("xydc","credits","",None))
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],5)
+                self.assertEqual(db.execute("SELECT * FROM paid_tasks").fetchone()[8:],("xydc","credits","",None,None,"",""))
                 with patch.object(app.storage,"SCHEMA_VERSION",3),self.assertRaises(app.storage.StorageError):
                     app.storage.migrate(db)
 
@@ -1187,12 +1210,12 @@ class Integration31(unittest.TestCase):
         path="/api/asin"
         with patch.object(self.sf,"call_tool",return_value=({"asin":B},{"label":"test"})) as call:
             result=self.r(path,self.confirm(path,asin=A),status=502)
-            self.assertEqual(result["actual_cost"],2)
+            self.assertEqual(result["actual_cost"],3)
             self.assertEqual(call.call_count,1)
         out=self.r(path,self.confirm(path,site="IN",asin=A))
         self.assertIn("product_sp_ad_structure",out["unavailable_tools"])
         self.assertNotIn("product_sp_ad_structure",out["sections"])
-        self.assertEqual(out["actual_cost"],6)
+        self.assertEqual(out["actual_cost"],7)
 
     def test_exclusive_workflows_and_voc(self):
         self.provider()
@@ -1526,9 +1549,12 @@ class Integration31(unittest.TestCase):
     def test_restore_legacy_paid_and_links(self):
         self.r("/api/sourcing",dict(asin=A,supplier="test"))
         original=self.r("/api/backup")
-        self.assertEqual(len(original["data"]),19)
+        self.assertEqual(len(original["data"]),21)
         for version in (2,3):
             bak=copy.deepcopy(original)
+            for name in ("product_facts","usage_metrics"):
+                self.assertEqual(bak["data"].pop(name),[])
+                self.assertEqual(bak["manifest"].pop(name),0)
             bak["schema_version"]=version
             bak.pop("sha256")
             bak["data"]["paid_tasks"]=[dict(request_id=f"legacy-{version}",kind="query",params_hash="h",
@@ -1553,7 +1579,7 @@ class Integration31(unittest.TestCase):
             self.assertIn("product_link",str(ticket["warnings"]))
             self.assertEqual(self.r("/api/sourcing")["sourcing"][0]["product_link"],row["product_link"])
             new=self.r("/api/backup")
-            self.assertEqual(new["schema_version"],4)
+            self.assertEqual(new["schema_version"],5)
             self.r("/api/backup/import",dict(backup=new))
             tasks=new["data"]["paid_tasks"]
             self.assertTrue(any(t["request_id"]==f"legacy-{version}" for t in tasks))

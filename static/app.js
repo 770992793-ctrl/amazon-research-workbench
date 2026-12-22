@@ -12,10 +12,25 @@ const currency=site=>Object.hasOwn(currencies,site)?currencies[site]:"USD";
 const currencySymbol=site=>CURRENCY_SYMBOLS[currency(site)]||"$";
 const moneyCurrency=(v,cur="USD")=>validNumber(v)?(CURRENCY_SYMBOLS[cur]||"$")+dollarFmt.format(v):"—";
 const money=(v,site="US")=>validNumber(v)?currencySymbol(typeof site==="object"?site?.site:site)+dollarFmt.format(v):"—";
-const SORFTIME_ONLY_SITES=new Set(["JP","AU","IN","AE","BR","SA"]);
+const SORFTIME_ONLY_SITES=new Set(["JP","AU","IN","AE","SA"]);
 const billingUnit=d=>(d?.billing_unit==="points"||d?.provider==="sorftime")?"Points":"Credits";
 const providerLabel=d=>d?.mode==="demo"?"演示数据":(d?.provider==="sorftime"?"Sorftime 数据":"西柚数据");
-const billingText=d=>d?.billing_note||((d?.mode==="real"&&!has(d?.actual_cost)&&!d?.saved_at)?"费用未回报，请核对账单":"");
+function costHonestText(d){
+  if(!d)return "—";
+  if(d.cached||d.replayed)return "0（缓存/回放免扣）";
+  const unit=billingUnit(d);
+  if(!has(d.actual_cost))return "扣费未知，请核对账单";
+  const isSf=unit==="Points";
+  if(isSf){
+    const basis=d.cost_source==="receipt"?"实耗回执":"预估";
+    const parts=[`${d.actual_cost} Points（${basis}）`];
+    if(has(d.audit_balance_delta))parts.push(`余额变动 ${d.audit_balance_delta} Points`);
+    if(has(d.reconciled_balance))parts.push(`异步对账余额 ${d.reconciled_balance} Points`);
+    return parts.join(" · ");
+  }
+  return `${d.actual_cost} Credits`+(has(d.reconciled_balance)?` · 异步对账余额 ${d.reconciled_balance} Credits`:"");
+}
+const billingText=d=>[d?.storage_warning,d?.billing_note,((d?.mode==="real"&&!has(d?.actual_cost)&&!d?.saved_at)?"费用未回报，请核对账单":"")].filter(Boolean).join(" · ");
 const unavailableToolsHtml=d=>{
   const u=d?.unavailable_tools;
   if(!u||typeof u!=="object"||!Object.keys(u).length)return "";
@@ -130,6 +145,29 @@ function confirmCost(estimated,data={}){
 }
 const newRequestId = () => (crypto.randomUUID ? crypto.randomUUID()
   : "req-"+Date.now()+"-"+Math.random().toString(16).slice(2));
+const PENDING_PAID_KEY="awb_pending_paid_v33";
+let metricRoundStart=0, metricRoundClicks=0, metricQueue=Promise.resolve();
+function trackMetric(payload){
+  try{
+    metricQueue=metricQueue.then(()=>post("/api/metrics/event",payload)).catch(()=>{});
+  }catch(_){}
+}
+function savePendingPaid(rec){
+  try{sessionStorage.setItem(PENDING_PAID_KEY,JSON.stringify(rec));}catch(_){}
+}
+function loadPendingPaid(){
+  try{const raw=sessionStorage.getItem(PENDING_PAID_KEY);return raw?JSON.parse(raw):null;}catch(_){return null;}
+}
+function clearPendingPaid(){
+  try{sessionStorage.removeItem(PENDING_PAID_KEY);}catch(_){}
+  if($("replay-banner"))$("replay-banner").classList.add("hidden");
+}
+function showReplayBanner(rec=loadPendingPaid()){
+  const b=$("replay-banner");if(!b)return;
+  if(!rec||!rec.request_id||!rec.path){b.classList.add("hidden");return;}
+  $("replay-text").textContent=`上次已确认请求「${rec.summary||jobKindTitle(rec.path)}」因中断未完整返回，可点击 0 费用回放恢复原结果（不会重复扣费）。`;
+  b.classList.remove("hidden");
+}
 /* 先发未确认请求；服务端要求确认时弹窗，确认后带 confirm_token + 新 request_id + 扣费上限重发。取消返回 null。 */
 async function paidCall(path,body){
   let data = await post(path, body);
@@ -144,15 +182,37 @@ async function paidCall(path,body){
     data._highCostPatent=true;
   }
   if(!await confirmCost(est,data)) return null;
-  const confirmed = {...body, confirm:true, confirm_token:data.confirm_token, request_id:newRequestId()};
+  const reqId=newRequestId();
+  const confirmed = {...body, confirm:true, confirm_token:data.confirm_token, request_id:reqId};
   if(!validNumber(data.estimated_cost_num)||Number(data.estimated_cost_num)<=0)throw new Error("报价不完整，请重新查询");
   confirmed.max_credits=data.estimated_cost_num;
   if(isPoints) confirmed.max_points=data.estimated_cost_num;
+  const pendingRec={path,request_id:reqId,summary:data.summary||jobKindTitle(path),site:body.site||"US",savedAt:Date.now()};
+  savePendingPaid(pendingRec);
   const pulse=setTimeout(()=>pollJobs(),400);
-  try{data=await post(path,confirmed);}
-  catch(error){if(error instanceof TypeError)throw new Error("网络响应中断，请先查看任务与账单，不要重复提交");throw error;}
-  finally{clearTimeout(pulse);pollJobs();}
+  try{
+    data=await post(path,confirmed);
+    clearPendingPaid();
+  }catch(error){
+    if(error instanceof TypeError||!error.status||error.status>=500){
+      showReplayBanner(pendingRec);
+      if(error instanceof TypeError)throw new Error("网络响应中断，可点顶部「恢复上次结果（0 费用回放）」或查看任务中心，不要重复提交");
+    }else{
+      clearPendingPaid();
+    }
+    throw error;
+  }finally{clearTimeout(pulse);pollJobs();}
   if(data.needs_confirmation) throw new Error("确认已失效，请重新发起查询。");
+  if(data.storage_warning) toast(data.storage_warning);
+  const costVal=validNumber(data.actual_cost)?Number(data.actual_cost):0;
+  metricRoundClicks++;
+  trackMetric({
+    event_type:"round",page:currentPage,site:body.site||"US",
+    credits_cost:isPoints?0:costVal,points_cost:isPoints?costVal:0,
+    clicks:Math.max(1,metricRoundClicks),elapsed_ms:metricRoundStart?Math.max(0,Date.now()-metricRoundStart):0,
+    candidate_count:0,unknown:!has(data.actual_cost)||data.job_status==="unknown",
+    estimated:isPoints&&data.cost_source==="estimated"
+  });
   return data;
 }
 
@@ -281,13 +341,18 @@ function readFilters(){
   const body={site:$("f-site").value, keyword:v("f-kw"),
     category_origin:chosenCategory?.origin, category_id:chosenCategory?chosenCategory.id:"", category_name:chosenCategory?chosenCategory.name:"",
     price_min:v("f-pmin"), price_max:v("f-pmax"), sales_min:v("f-smin"), sales_max:v("f-smax"),
-    rating_min:v("f-rating"), listing_days_max:v("f-days"), traffic:$("f-traffic").value,
+    rating_min:v("f-rating"), listing_days_max:v("f-days"), reviews_max:v("f-reviews-max"),
+    fulfillment:$("f-fulfillment")?.value||"", traffic:$("f-traffic").value,
     exclude_asins:v("exclude-asins").replace(/[，\s]+/g,",").toUpperCase()||null,
     exclude_brands:v("exclude-brands").replace(/，/g,",")||null,
     limit:Number($("f-limit").value)||20, size_tier:$("f-size-tier").value,
     force_refresh:$("f-force").checked};
   const src=$("f-source")?.value;
   if(src&&src!=="auto") body.source=src;
+  if($("f-pushdown-exclude")?.checked){
+    const terms=typeof barrierView!=="undefined"?barrierView.current().terms:[];
+    if(terms.length) body.pushdown_exclude_terms=terms.slice(0,20);
+  }
   if(body.size_tier==="custom"){ body.size_max_cm=v("f-size-cm"); body.size_max_kg=v("f-size-kg"); }
   return body;
 }
@@ -552,13 +617,16 @@ $("btn-cand-monitor").onclick=e=>busy(e.currentTarget,async()=>{
   if(!ids.length&&MODE==="real"&&($("cand-site").value||$("cand-q").value.trim()||$("cand-status-filter").value)){
     if(!await confirmDialog({title:"刷新全库监控？",message:"未勾选任何商品，将包含筛选范围外所有已开启监控的商品。下一步将核对额度。",okText:"查看预计用量"}))return;
   }
-  const data=await paidCall("/api/candidates/monitor",{ids});
+  const body={ids};
+  const msrc=$("cand-monitor-source")?.value;
+  if(msrc&&msrc!=="auto") body.source=msrc;
+  const data=await paidCall("/api/candidates/monitor",body);
   if(!data) return;
   const delta=(v,moneyFmt,site)=>{ if(!has(v)) return "—"; const n=Number(v);
     const s=(n>0?"+":"")+num(n);
     return n===0?"持平":(moneyFmt?(n>0?"+":"−")+money(Math.abs(n),site):s); };
   $("monitor-result").innerHTML=`<div class="section-block">
-    <h3>${data.mode==="demo"?"演示快照 · 沿用已有数值":"监控刷新结果"} <button id="monitor-close" class="text-btn small">收起</button> ${has(data.actual_cost)?`<span class="hint">实际扣费 ${esc(data.actual_cost)}</span>`:""}</h3>
+    <h3>${data.mode==="demo"?"演示快照 · 沿用已有数值":"监控刷新结果"} <button id="monitor-close" class="text-btn small">收起</button> ${data.mode==="real"?`<span class="hint">用量 ${esc(costHonestText(data))}</span>`:""}</h3>
     ${warningsHtml(data)}<div class="table-wrap"><table><thead><tr><th>ASIN</th><th class="num">售价</th><th class="num">价格变化</th>
     <th class="num">月销量</th><th class="num">销量变化</th><th class="num">评分</th><th class="num">评分变化</th><th class="num">节点排名最小 / 最大</th><th class="num">检查时间</th></tr></thead>
     <tbody>${(data.results||[]).map(r=>`<tr><td>${asinLink(r.asin,r.site||"US")} <span class="hint">${esc(r.site||"US")}</span></td>
@@ -704,7 +772,7 @@ function renderAsin(data){
         ${has(p.reviews)?" · "+num(p.reviews)+" 条评论":""}</div></div>
     <div class="product-header-side">
       <span class="pill ${data.mode==="real"?"green":"amber"}">${esc(site)} 站 · ${esc(providerLabel(data))}</span>
-      ${data.saved_at?`<span class="hint">本地快照 · ${esc(data.saved_at.slice(0,16))}</span>`:has(data.actual_cost)?`<span class="hint">查询用量 ${esc(data.actual_cost)} ${billingUnit(data)}</span>`:""}
+      ${data.saved_at?`<span class="hint">本地快照 · ${esc(data.saved_at.slice(0,16))}</span>`:data.mode==="real"?`<span class="hint">用量 ${esc(costHonestText(data))}</span>`:""}
       <button id="btn-asin-add-cand">加入候选池</button>
     </div></div>`;
   $("btn-asin-add-cand").disabled=data.mode==="demo"&&(MODE==="real"||!synthetic(data.asin));
@@ -712,6 +780,7 @@ function renderAsin(data){
   $("btn-asin-add-cand").onclick=e=>busy(e.currentTarget,async()=>{
     await post("/api/candidates",{asin:data.asin,site,title:p.title,brand:p.brand,
       price:p.price,rating:p.rating,reviews:p.reviews,monthly_sales:p.monthly_sales,category:p.category,source:data.mode==="demo"?"演示数据":"深度分析"});
+    trackMetric({event_type:"round",page:"asin",site,credits_cost:0,points_cost:0,clicks:Math.max(1,metricRoundClicks),elapsed_ms:metricRoundStart?Math.max(0,Date.now()-metricRoundStart):0,candidate_count:1});
     toast("已加入候选池："+data.asin); refreshCandCount(); }).catch(()=>{});
   $("asin-tabs").classList.remove("hidden");
   renderReport(data); renderEvidence(data); prefillProfit(data);
@@ -738,7 +807,7 @@ function renderReport(data){
       <div class="toolbar"><button class="small" id="btn-report-prompt">复制 AI 解读提示词</button>
       <button class="small" id="btn-report-export">导出 HTML</button></div></div>
     <p class="hint">本地版生成简报 + AI 提示词。以下指标直接来自已查询数据，缺数据处明确标注，不做推测。
-      ${data.saved_at?"已读取本地快照，本次未扣费。":has(data.actual_cost)?"查询用量 "+esc(data.actual_cost)+" "+billingUnit(data)+"。":""}
+      ${data.saved_at?"已读取本地快照，本次未扣费。":data.mode==="real"?"用量 "+esc(costHonestText(data))+"。":""}
       ${data.reused_segments?.length?"已复用此前查过的数据，未重复扣费。":""}</p>
     ${warningsHtml(data)}${unavailableToolsHtml(data)}<div class="section-block"><h3>执行摘要</h3>${kvHtml(summary)}</div>
     ${productViews(data)}
@@ -1088,9 +1157,9 @@ try{
 const skillName=s=>s.name.replace(/^盲选预设\s*·\s*/,"");
 function validateBlind(content){
   const p=parsePreset(content);
-  const numbers=["price_min","price_max","sales_min","sales_max","rating_min","listing_days_max","size_max_cm","size_max_kg","limit"];
+  const numbers=["price_min","price_max","sales_min","sales_max","rating_min","listing_days_max","reviews_max","size_max_cm","size_max_kg","limit"];
   if(p.barriers!==undefined)p.barriers=barrierView.validate(p.barriers);
-  const allowed=[...numbers,"barriers","keyword","category_name","category_id","category_origin","site","traffic","size_tier","exclude_asins","exclude_brands"];
+  const allowed=[...numbers,"barriers","keyword","category_name","category_id","category_origin","site","traffic","fulfillment","pushdown_exclude_terms","size_tier","exclude_asins","exclude_brands","source"];
   if(!p||Array.isArray(p)||!allowed.some(key=>has(p[key])))throw new Error("没有识别到盲选条件，可使用「读取当前盲选条件」生成预设。");
   if(/^\s*[\[{]/.test(content)){
     try{JSON.parse(content);}catch(_){throw new Error("请检查 JSON 的引号、逗号与括号。");}
@@ -1102,11 +1171,11 @@ function validateBlind(content){
     if(has(p[k+"_min"])&&has(p[k+"_max"])&&Number(p[k+"_min"])>Number(p[k+"_max"]))throw new Error("最低值不能大于最高值。");
   }
   if(has(p.limit)&&(!Number.isInteger(Number(p.limit))||p.limit<1||p.limit>100))throw new Error("返回数量应为 1–100 的整数。");
-  if(["sales_min","sales_max","listing_days_max"].some(k=>has(p[k])&&!Number.isInteger(Number(p[k]))))throw new Error("销量与上架天数应为非负整数。");
+  if(["sales_min","sales_max","listing_days_max","reviews_max"].some(k=>has(p[k])&&!Number.isInteger(Number(p[k]))))throw new Error("销量、评论上限与上架天数应为非负整数。");
   if(p.rating_min>5)throw new Error("星级应在 0–5 之间。");
   if(p.site)p.site=String(p.site).toUpperCase();
-  for(const [key,id] of [["site","f-site"],["size_tier","f-size-tier"],["traffic","f-traffic"]]){
-    if(has(p[key])&&![...$(id).options].some(o=>o.value===String(p[key])))throw new Error("站点、流量或尺寸选项无效 · "+key);
+  for(const [key,id] of [["site","f-site"],["size_tier","f-size-tier"],["traffic","f-traffic"],["fulfillment","f-fulfillment"]]){
+    if(has(p[key])&&![...$(id).options].some(o=>o.value===String(p[key])))throw new Error("站点、配送、流量或尺寸选项无效 · "+key);
   }
   if(p.size_tier==="custom"&&!(Number(p.size_max_cm)>0))throw new Error("自定义尺寸需要填写最长边上限。");
   return p;
@@ -1144,7 +1213,8 @@ function skillDetails(s){
     const p=validateBlind(content);
     const filters=[p.site||"US",p.keyword,p.category_name,rangeLabel("售价 "+currencySymbol(p.site),p.price_min,p.price_max),
       rangeLabel("月销",p.sales_min,p.sales_max),rangeLabel("星级",p.rating_min,null),
-      rangeLabel("天数",null,p.listing_days_max),p.traffic==="organic"?"自然流量为主":p.traffic==="ads"?"广告流量为主":"",
+      rangeLabel("天数",null,p.listing_days_max),rangeLabel("评论",null,p.reviews_max),p.fulfillment||"",
+      p.traffic==="organic"?"自然流量为主":p.traffic==="ads"?"广告流量为主":"",
       p.size_tier?`最长边 ≤ ${p.size_tier==="custom"?p.size_max_cm:p.size_tier} cm`:"",
       has(p.size_max_kg)?`重量 ≤ ${p.size_max_kg} kg`:"",p.exclude_brands?"已排除品牌":"",p.exclude_asins?"已排除 ASIN":"",
       ...(p.barriers?barrierView.describe(p.barriers).map(s=>"排除 "+s):[]),
@@ -1273,7 +1343,8 @@ function applyPreset(p){
   const set=(id,v)=>{ if(has(v)) $(id).value=v; };
   set("f-site",p.site); set("f-kw",p.keyword); set("f-pmin",p.price_min); set("f-pmax",p.price_max);
   set("f-smin",p.sales_min); set("f-smax",p.sales_max); set("f-rating",p.rating_min);
-  set("f-days",p.listing_days_max); set("f-traffic",p.traffic); set("f-limit",p.limit);
+  set("f-days",p.listing_days_max); set("f-reviews-max",p.reviews_max); set("f-fulfillment",p.fulfillment); set("f-traffic",p.traffic); set("f-limit",p.limit);
+  if($("f-pushdown-exclude"))$("f-pushdown-exclude").checked=Array.isArray(p.pushdown_exclude_terms)&&p.pushdown_exclude_terms.length>0;
   if(has(p.size_tier)){ $("f-size-tier").value=p.size_tier; $("f-size-tier").dispatchEvent(new Event("change")); }
   set("f-size-cm",p.size_max_cm); set("f-size-kg",p.size_max_kg);
   set("exclude-brands",p.exclude_brands); set("exclude-asins",p.exclude_asins);
@@ -1281,7 +1352,7 @@ function applyPreset(p){
     chosenCategory={origin:p.category_origin,id:p.category_id||"",name:p.category_name||p.category_id,path:p.category_path||""};
     renderChosenCategory(); $("f-advanced").open=true;
   }
-  if(has(p.listing_days_max)||p.traffic||p.size_tier||p.exclude_brands||p.exclude_asins) $("f-advanced").open=true;
+  if(has(p.listing_days_max)||has(p.reviews_max)||p.fulfillment||p.traffic||p.size_tier||p.exclude_brands||p.exclude_asins) $("f-advanced").open=true;
   if(p.barriers!==undefined)barrierView.change(barrierView.validate(p.barriers));
   updateFiltersUI();
 }
@@ -1920,15 +1991,16 @@ $("backup-preview").onclick=e=>busy(e.currentTarget,async()=>{
   const result=await api("/api/backup/import",{method:"POST",body:'{"backup":'+raw+'}'});
   if(file!==$("backup-file").files?.[0])return;
   const names={candidates:"候选",skills:"技能",history:"历史",evidence:"证据",checklist:"清单",sourcing:"货源",import_batches:"批次",
-    imported_rows:"导入行",keyword_obs:"关键词记录",voc_reviews:"评论",candidate_snapshots:"监控记录",compliance_checks:"合规核查"};
-  $("backup-summary").innerHTML=`<p class="redline">${esc(result.exported_at)} · v${esc(result.version)} · 以下数据将被替换。${result.version===2?"旧版无校验码，请务必核对来源。":""}</p>`+
-    genericTable(Object.entries(names).map(([k,label])=>({label,now:result.current[k],next:result.manifest[k]})),
+    imported_rows:"导入行",keyword_obs:"关键词记录",voc_reviews:"评论",candidate_snapshots:"监控记录",compliance_checks:"合规核查",
+    product_facts:"观测事实",usage_metrics:"效率统计"};
+  $("backup-summary").innerHTML=`<p class="redline">${esc(result.exported_at)} · v${esc(result.version)} · 确认后将完整替换以上业务表（保留本机凭据与已有付费任务记录，恢复前先自动创建并校验保护快照）。${result.version===2?"旧版无校验码，请务必核对来源。":""}</p>`+
+    genericTable(Object.entries(names).map(([k,label])=>({label,now:result.current[k]??0,next:result.manifest[k]??0})),
                  [["label","项目"],["now","当前",1,num],["next","备份",1,num]]);
   restoreState={raw,token:result.restore_token,file};$("backup-commit").disabled=false;
 }).catch(err=>backendPending($("backup-summary"),err,"校验"));
 $("backup-commit").onclick=async e=>{
   const state=restoreState;
-  if(!state||!await confirmDialog({title:"确定替换本机业务数据？",message:"当前业务记录会被备份内容替换。原数据先保留为本机数据库快照。",okText:"替换并恢复",danger:true}))return;
+  if(!state||!await confirmDialog({title:"确定完整替换本机业务数据？",message:"当前所有业务表将被备份内容完整替换（保留本机凭据及已有付费任务记录，同任务编号以本机为准）。系统会先创建并校验恢复前数据库快照，再执行写入。",okText:"替换并恢复",danger:true}))return;
   e.target.disabled=true;
   try{
     if(state.file!==$("backup-file").files?.[0])throw new Error("文件已变化，请重新预览");
@@ -1954,12 +2026,14 @@ async function pollJobs(){
     $("job-list").innerHTML=jobs.length?jobs.map(j=>{
       const unit=billingUnit(j);
       const isAi=j.kind==="/api/ai/run"||j.kind==="ai/run"||j.is_ai;
+      const basis=unit==="Points"&&has(j.actual_cost)?(j.cost_source==="receipt"?"（实耗回执）":"（预估）"):"";
       const delta=has(j.audit_balance_delta)?` · 余额变动 ${esc(j.audit_balance_delta)} ${unit}`:"";
+      const recon=has(j.reconciled_balance)?` · 异步对账余额 ${esc(j.reconciled_balance)} ${unit}`:"";
       return `<div class="job-row">
       <div class="row-between"><b>${esc(j.title||jobKindTitle(j.kind))}</b>
       <span class="tag">${esc(({done:"已完成",running:"执行中",failed:"失败",pending:"等待中",partial:"部分完成",unknown:"待核账",cancelled:"取消后续"})[j.status]||j.status||"—")}</span></div>
       <div class="hint">${esc(j.created_at||"")} · 预计 ${esc(fmt(j.estimated_cost))} ${unit}
-      ${has(j.actual_cost)?" · 实际 "+esc(j.actual_cost)+" "+unit:j.status==="running"?" · 已完成 "+num(j.completed||0)+" 项":" · 实际用量待核对"}${delta}
+      ${has(j.actual_cost)?" · 实际 "+esc(j.actual_cost)+" "+unit+basis:j.status==="running"?" · 已完成 "+num(j.completed||0)+" 项":" · 扣费未知，请核对账单"}${delta}${recon}
       ${j.current?" · "+esc(SECTION_NAMES[j.current]||j.current):""}</div>
       ${j.status==="running"&&!j.cancelling&&has(j.id)
         ?`<button class="small" data-job-cancel="${esc(j.id)}" data-job-ai="${isAi?"1":""}">取消未派发项</button>`:""}
@@ -2470,3 +2544,59 @@ if($("btn-patent-search"))$("btn-patent-search").onclick=e=>busy(e.currentTarget
   renderGenericDataView($("patent-result"),"专利检索草稿结果",data,banner);
   $("pat-msg").textContent="已返回检索草稿，请将核实结论手动录入上方「知识产权核查」并保存。";
 }).catch(()=>{});
+
+
+/* ---------- v3.3：断点 0 费用回放恢复 + 14 天本地效率统计 ---------- */
+if($("btn-replay-dismiss"))$("btn-replay-dismiss").onclick=clearPendingPaid;
+if($("btn-replay-recover"))$("btn-replay-recover").onclick=e=>busy(e.currentTarget,async()=>{
+  const rec=loadPendingPaid();
+  if(!rec||!rec.request_id||!rec.path){ clearPendingPaid(); return toast("没有待恢复的付费任务"); }
+  const data=await post(rec.path,{request_id:rec.request_id,replay_only:true});
+  clearPendingPaid();
+  if(rec.path==="/api/search"&&Array.isArray(data.products)){
+    gotoPage("search"); showSearchResults(data);
+  }else if(rec.path==="/api/asin"&&data.sections){
+    $("a-asin").value=data.asin||""; $("a-site").value=data.site||rec.site||"US";
+    gotoPage("asin",{hashPath:"#/asin/"+(data.site||rec.site||"US")+"/"+(data.asin||"")});
+    renderAsin(data);
+  }else if(rec.path==="/api/asin/batch"&&Array.isArray(data.results)){
+    gotoPage("search");
+    if(typeof applyBatchBackfill==="function") applyBatchBackfill(data);
+  }else if(rec.path==="/api/category-trend"){
+    gotoPage("trend"); renderTrend(data);
+  }else if(rec.path==="/api/voc/fetch"){
+    gotoPage("voc"); renderVoc(data);
+  }else if(rec.path==="/api/compliance/patent-search"){
+    gotoPage("compliance");
+    const banner=`<div class="redline bad"><b>未过门禁（${esc(data.gate_status||"unverified_draft")}）· 仅供人工核实，不自动放行已立项</b></div>`;
+    renderGenericDataView($("patent-result"),"专利检索草稿（0 费用回放）",data,banner);
+  }else if(rec.path.startsWith("/api/sorftime/")){
+    gotoPage("search");
+    if($("sf-explore-panel")) $("sf-explore-panel").open=true;
+    renderGenericDataView($("sf-explore-result"),"Sorftime 蓝海结果（0 费用回放）",data);
+  }else{
+    showDialog("已 0 费用恢复上次结果",genericKv(data)||`<pre class="answer">${esc(JSON.stringify(data,null,2))}</pre>`);
+  }
+  toast("已 0 费用回放恢复上次结果");
+}).catch(()=>{});
+showReplayBanner();
+
+async function loadMetricsSummary(){
+  const box=$("metrics-summary"); if(!box) return;
+  try{
+    const d=await api("/api/metrics/summary?days=14",{signal:abortable("metrics-summary")});
+    const sec=has(d.avg_elapsed_ms)?(Number(d.avg_elapsed_ms)/1000).toFixed(1)+" 秒":"—";
+    const pages=Object.entries(d.page_clicks||{}).map(([k,v])=>`${PAGES[k]?.[0]||k} ${num(v)} 次`).join(" · ");
+    box.innerHTML=`<div class="stats">
+      <div class="stat"><small>单候选品均值消耗 (Credits)</small><strong>${has(d.credits_per_candidate)?esc(d.credits_per_candidate):"—"}</strong></div>
+      <div class="stat"><small>单候选品均值消耗 (Points)</small><strong>${has(d.points_per_candidate)?esc(d.points_per_candidate):"—"}</strong></div>
+      <div class="stat"><small>单轮平均点击</small><strong>${has(d.avg_clicks)?esc(d.avg_clicks):"—"}</strong></div>
+      <div class="stat"><small>搜索到短名单耗时</small><strong>${esc(sec)}</strong></div>
+    </div>
+    <p class="hint" style="margin-top:10px">近 ${num(d.days)} 天共记录 ${num(d.rounds)} 轮、产出 ${num(d.candidate_count)} 个候选（含未知扣费 ${num(d.unknown_rounds)} 轮、预估扣费 ${num(d.estimated_rounds)} 轮）。${pages?"页面点击："+esc(pages):""}</p>`;
+  }catch(err){
+    if(!isAbort(err)) box.innerHTML=`<p class="redline">效率统计读取失败：${esc(err.message)}</p>`;
+  }
+}
+if($("metrics-panel"))$("metrics-panel").ontoggle=e=>{ if(e.target.open) loadMetricsSummary(); };
+if($("btn-metrics-refresh"))$("btn-metrics-refresh").onclick=e=>busy(e.currentTarget,loadMetricsSummary).catch(()=>{});

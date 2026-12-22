@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 PathLike = Union[str, "os.PathLike[str]"]
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -65,6 +65,19 @@ def _table_columns(conn: sqlite3.Connection, table: str) -> List[str]:
 
 
 def _ensure_core_tables(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS product_facts(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL, site TEXT NOT NULL,
+        asin TEXT NOT NULL, field TEXT NOT NULL, value_json TEXT NOT NULL,
+        unit TEXT NOT NULL DEFAULT '', scope TEXT NOT NULL DEFAULT '', period TEXT NOT NULL DEFAULT '',
+        source_tool TEXT NOT NULL DEFAULT '', observed_at TEXT NOT NULL, cost_ref TEXT NOT NULL DEFAULT '')""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_product_facts_lookup "
+                 "ON product_facts(site, asin, field, observed_at DESC)")
+    conn.execute("""CREATE TABLE IF NOT EXISTS usage_metrics(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, site TEXT NOT NULL DEFAULT '',
+        credits_cost REAL NOT NULL DEFAULT 0, points_cost REAL NOT NULL DEFAULT 0,
+        clicks INTEGER NOT NULL DEFAULT 0, elapsed_ms INTEGER NOT NULL DEFAULT 0,
+        candidate_count INTEGER NOT NULL DEFAULT 0, meta_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL)""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_usage_metrics_time ON usage_metrics(created_at DESC)")
     conn.execute(
         """CREATE TABLE IF NOT EXISTS payloads(
                id TEXT PRIMARY KEY,
@@ -168,7 +181,9 @@ def migrate(conn: sqlite3.Connection) -> Dict[str, Any]:
             for key, ddl in (("provider", "TEXT NOT NULL DEFAULT 'xydc'"),
                              ("billing_unit", "TEXT NOT NULL DEFAULT 'credits'"),
                              ("price_version", "TEXT NOT NULL DEFAULT ''"),
-                             ("audit_balance_delta", "REAL")):
+                             ("audit_balance_delta", "REAL"), ("reconciled_balance", "REAL"),
+                             ("owner_hash", "TEXT NOT NULL DEFAULT ''"),
+                             ("cost_source", "TEXT NOT NULL DEFAULT ''")):
                 if key not in columns:
                     conn.execute(f"ALTER TABLE paid_tasks ADD COLUMN {key} {ddl}")
         probe = _ensure_fts(conn)

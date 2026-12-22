@@ -17,11 +17,13 @@ from . import storage, validation as valid, voc
 TABLES = ("candidates","history","evidence","sourcing","checklist","skills",
           "detail_cache","category_cache","paid_tasks","search_cache","candidate_snapshots",
           "skill_releases","import_batches","imported_rows","voc_reviews","compliance_checks",
-          "keyword_obs","payloads","search_docs")
+          "keyword_obs","payloads","search_docs","product_facts","usage_metrics")
+V5_DEFAULTS = dict(owner_hash="",reconciled_balance=None,cost_source="")
+UNIQUE_KEYS = {"voc_reviews":("fingerprint",),"search_docs":("kind","ref_id"),"payloads":("sha256",)}
 V3_FIELDS = {"sourcing":{"site"},"candidate_snapshots":{"mode"},
              "voc_reviews":{"source","fingerprint","review_date"},"keyword_obs":{"batch_id"}}
 V4_DEFAULTS = dict(provider="xydc",billing_unit="credits",price_version="",audit_balance_delta=None)
-JSON_COLUMNS = {"raw_json","payload_json","options_json","result_json","data_json","gate_json"}
+JSON_COLUMNS = {"raw_json","payload_json","options_json","result_json","data_json","gate_json","meta_json"}
 MAX_FILE = 95 * 1024 * 1024
 
 
@@ -71,17 +73,23 @@ def _blob(row):
 
 def validate(conn,payload,warnings=None):
     warnings = [] if warnings is None else warnings
-    if not isinstance(payload,dict) or type(payload.get("schema_version")) is not int or payload.get("schema_version") not in (2,3,4):
-        raise ValueError("只支持v2 / v3 / v4 完整备份")
+    if not isinstance(payload,dict) or type(payload.get("schema_version")) is not int or payload.get("schema_version") not in (2,3,4,5):
+        raise ValueError("只支持 v2 至 v5 完整备份")
     version = payload["schema_version"]
+    if version>storage.SCHEMA_VERSION or version>conn.execute("PRAGMA user_version").fetchone()[0]:
+        raise ValueError("备份版本较新，拒绝恢复到旧版")
+    required=set(TABLES if version>=5 else TABLES[:-2])
     data,manifest = payload.get("data"),payload.get("manifest")
-    if not isinstance(data,dict) or not isinstance(manifest,dict) or set(data)!=set(TABLES) or set(manifest)!=set(TABLES):
+    if not isinstance(data,dict) or not isinstance(manifest,dict) or set(data)!=required or set(manifest)!=required:
         raise ValueError("不是完整备份，存在未知或缺失的数据表")
     checksum = digest({k:v for k,v in payload.items() if k!="sha256"})
     if version>=3 and checksum!=payload.get("sha256"):
         raise ValueError("备份校验码不匹配，文件可能损坏或被修改")
     decoded = {}
     for name in TABLES:
+        if name not in required:
+            decoded[name]=[]
+            continue
         rows = data[name]
         if type(manifest[name]) is not int or not isinstance(rows,list) or len(rows)!=manifest[name]:
             raise ValueError(f"{name} 行数与清单不符")
@@ -93,6 +101,7 @@ def validate(conn,payload,warnings=None):
         not_null = {r[1] for r in info if r[3]}
         pks = [r[1] for r in info if r[5]]
         seen = set()
+        unique = set()
         items = []
         for index,row in enumerate(rows,1):
             key = "row"
@@ -104,6 +113,10 @@ def validate(conn,payload,warnings=None):
                     if any(row[k]!=v for k,v in V4_DEFAULTS.items()):
                         key = "provider/billing_unit"
                         raise ValueError("旧版不能携带双源账本")
+                if version<5 and name=="paid_tasks":
+                    if set(row)&set(V5_DEFAULTS):
+                        raise ValueError("旧版不能携带新版审计字段")
+                    row={**row,**V5_DEFAULTS}
                 if set(row)!=set(schema):
                     key = ",".join(sorted(set(row)^set(schema)))
                     raise ValueError(f"{name} 列与版本不匹配，未覆盖本地数据")
@@ -127,7 +140,9 @@ def validate(conn,payload,warnings=None):
                         expected = list if key=="options_json" else dict
                         if not isinstance(obj,expected):
                             raise ValueError(f"{name}.{key} JSON 格式无效")
-                    if key=="site":
+                    if key=="value_json":
+                        valid.strict_loads(value)
+                    if key=="site" and not (name=="usage_metrics" and value==""):
                         if name in ("detail_cache","category_cache"):
                             value = value.removeprefix("sorftime:")
                         if value!=valid.site(value):
@@ -141,7 +156,7 @@ def validate(conn,payload,warnings=None):
                     key = "product_link"
                     link = row[key]
                     # Legacy text remains inert through subsequent v4 round trips.
-                    if version in (2,3,4) and re.fullmatch(r"(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}(?:/[^\s<>]*)?",link):
+                    if version in (2,3,4,5) and re.fullmatch(r"(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,63}(?:/[^\s<>]*)?",link):
                         warnings.append(f"{name} 第 {index} 行 {key} 无协议，仅保留纯文本")
                     else:
                         valid.link(link)
@@ -160,6 +175,12 @@ def validate(conn,payload,warnings=None):
                         raise ValueError("评论缺少正文")
                     if version==2:
                         item["fingerprint"]=norm[0]["fingerprint"]
+                if name in UNIQUE_KEYS and not (name=="voc_reviews" and version==2):
+                    key=",".join(UNIQUE_KEYS[name])
+                    values=tuple(item[k] for k in UNIQUE_KEYS[name])
+                    if None not in values and values in unique:
+                        raise ValueError("唯一键重复")
+                    unique.add(values)
                 key = ",".join(pks)
                 pk = tuple(row[k] for k in pks)
                 if any(v is None for v in pk) or pk in seen:

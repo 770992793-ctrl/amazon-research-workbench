@@ -40,7 +40,7 @@
       <button class="nav" data-page="history" data-tip="查询历史" title="查询历史"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5M12 7v5l3 2"/></svg><span class="nav-label">查询历史</span></button>
       <button class="nav" data-page="settings" data-tip="设置" title="设置"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg><span class="nav-label">设置</span></button>
     </nav>
-    <div class="side-note"><i data-icon="shield"></i><div><b>选品工作台 · <span id="side-version"></span></b><small>双源本地工作台</small></div></div>
+    <div class="side-note"><i data-icon="shield"></i><div><b>选品工作台 · <span id="side-version">3.3.0</span></b><small>双源本地工作台</small></div></div>
   </aside>
 
   <main>
@@ -65,6 +65,7 @@
       </div>
     </header>
     <div id="demo-banner" class="banner hidden"><i data-icon="info"></i><span>当前为演示模式，搜索使用本地样例。</span><button id="setup-link" class="text-btn">配置数据源</button></div>
+    <div id="replay-banner" class="banner hidden" role="status"><i data-icon="info"></i><span id="replay-text">检测到上次已确认付费请求可能因断线未返回结果，可 0 费用尝试恢复。</span><button type="button" class="small primary" id="btn-replay-recover">恢复上次结果（0 费用回放）</button><button type="button" class="text-btn small" id="btn-replay-dismiss">忽略</button></div>
     <section id="page-search" class="page">
       <div class="card filters">
         <div class="row-between wrap filter-caption">
@@ -91,6 +92,8 @@
             <div class="grid">
               <label class="wide">类目名称<span class="input-action"><input id="f-cat-q" maxlength="100" placeholder="中文或英文搜索 · 如 母婴"><button id="btn-cat-search" type="button">在线搜类目</button></span></label>
               <label>上架天数上限<input id="f-days" type="number" min="0" placeholder="不限"></label>
+              <label>评论数上限<input id="f-reviews-max" type="number" min="0" step="1" placeholder="不限"></label>
+              <label>配送方式<select id="f-fulfillment"><option value="">不限</option><option value="FBA">FBA</option><option value="FBM">FBM</option></select></label>
               <label>流量结构<select id="f-traffic"><option value="">不限</option><option value="organic">自然流量为主</option><option value="ads">广告流量为主</option></select></label>
               <label>尺寸限制<select id="f-size-tier">
                 <option value="">不限</option><option value="30">最长边 ≤ 30 cm</option>
@@ -99,6 +102,7 @@
               <label id="f-size-kg-wrap" class="hidden">重量上限 kg<input id="f-size-kg" type="number" min="0.01" step="0.01" placeholder="如 1.5"></label>
               <label class="wide">排除品牌<input id="exclude-brands" placeholder="多个品牌用逗号分隔"></label>
               <label class="wide">排除 ASIN<input id="exclude-asins" placeholder="多个 ASIN 用逗号分隔"></label>
+              <label class="wide checkline" id="f-pushdown-wrap"><input type="checkbox" id="f-pushdown-exclude">将门槛自定义排除词下推到西柚源端筛选（默认不勾选，勾选后由上游源端直接过滤）</label>
             </div>
             <div id="f-tree" class="dept-tree" hidden></div><p id="traffic-warning" class="redline" hidden>Sorftime 商品搜索不含自然流量占比，开启此项会将商品归入已过滤清单</p><div id="chosen-cat"></div><div id="cat-options" class="cat-options"></div>
           </details>
@@ -261,6 +265,7 @@
       <div class="card">
         <div class="row-between wrap"><h2>候选池</h2>
           <div class="toolbar">
+            <select id="cand-monitor-source" class="small" aria-label="监控数据源"><option value="auto">监控源：自动</option><option value="xydc">监控源：西柚</option><option value="sorftime">监控源：Sorftime</option></select>
             <button class="small" id="btn-cand-monitor">批量刷新监控</button>
             <button class="small" id="btn-cand-export">导出全部 CSV</button>
             <a class="button small" href="/api/backup">完整备份</a>
@@ -684,7 +689,7 @@
           <h2>Sorftime API Key（独立单凭据）</h2>
           <span id="sf-cap-note" class="hint">Points 计费 · Windows DPAPI 加密</span>
         </div>
-        <p class="hint">配置后支持 JP/AU/IN/AE/BR/SA 专属站点，以及隐赚选品、低价蓝海、消费者需求、评论直拉与专利检索草稿。按 Points 计费，每次付费调用前独立确认。</p>
+        <p class="hint">配置后支持 JP/AU/IN/AE/SA 专属站点（BR 支持双源互补），以及隐赚选品、低价蓝海、消费者需求、纯 Sorftime 批量分析/候选监控、评论直拉与专利检索草稿。按 Points 计费，每次付费调用前独立确认。</p>
         <div class="grid">
           <label>凭据名称<input id="sf-label" placeholder="如 Sorftime 主账号"></label>
           <label class="wide">Sorftime API Key<input id="sf-key" type="password" placeholder="粘贴 Sorftime API Key" autocomplete="off"></label>
@@ -726,12 +731,25 @@
         </div>
         <details id="restore-panel">
           <summary>从完整备份恢复</summary>
-          <p class="hint">只选自己导出的可信 v2 / v3 JSON 备份。预览后需再次确认。恢复会替换当前业务数据、保留本机凭据和已有付费任务记录。系统先建立数据库快照。</p>
+          <p class="hint">只选自己导出的可信 v2–v5 JSON 备份（支持自动升级，拒绝降级恢复）。预览后需再次确认。恢复会完整替换当前业务表，保留本机凭据和已有付费任务记录（相同任务编号以本机为准）。系统先创建并校验恢复前数据库保护快照。</p>
           <label>完整备份文件（不超过 95 MiB）<input id="backup-file" type="file" accept=".json,application/json"></label>
           <div class="actions"><button id="backup-preview">校验并预览</button><button id="backup-commit" class="danger" disabled>确认恢复</button></div>
           <div id="backup-summary" aria-live="polite"></div>
         </details>
       </div>
+      <details class="card sf-explore" id="metrics-panel">
+        <summary class="sf-explore-summary">
+          <span><b>14 天选品效率统计</b> · 仅本机聚合，不上传任何数据</span>
+          <span class="tag">本地效率埋点</span>
+        </summary>
+        <div class="sf-explore-body">
+          <div class="actions" style="margin-top:12px">
+            <button type="button" class="small" id="btn-metrics-refresh">刷新 14 天统计</button>
+            <span class="hint">记录搜索、入候选短名单与付费确认轮次，用于评估单候选品成本与操作效率。</span>
+          </div>
+          <div id="metrics-summary"><p class="empty">展开后自动读取近 14 天统计。</p></div>
+        </div>
+      </details>
     </section>
   </main>
 </div>

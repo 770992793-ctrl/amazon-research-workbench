@@ -103,6 +103,7 @@ def collect():
         call("history?id="+str(history[0]["id"]),method="DELETE")
         call("candidates?id="+str(cid),method="DELETE")
         local.server.ledger.running["golden-job"]=Meter(fake,1,lambda x:x)
+        local.server.ledger.running["golden-job"].session=local.cookie.split("=",1)[1]
         call("jobs/golden-job/cancel",{})
     with (ROOT/"docs/接口验收.csv").open(encoding="utf-8-sig") as fh:
         expected={" ".join(row[:2]) for row in list(csv.reader(fh))[1:]}

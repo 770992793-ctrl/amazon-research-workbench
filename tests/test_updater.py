@@ -69,7 +69,7 @@ class Updates(Sandbox):
         super().setUp()
         self.private=Ed25519PrivateKey.generate()
         self.stub(u,"RELEASE_PUBLIC_KEY_HEX",new=self.private.public_key().public_bytes_raw().hex())
-        self.version="3.2.1"
+        self.version="3.3.1"
         self.nonce="e1"*24
         self.blob=archive([(u.NAME+"/"+u.EXE,b"new"),(u.NAME+"/assets/icon",b"image")])
         self.manifest=self.sign()
@@ -88,7 +88,7 @@ class Updates(Sandbox):
 
     def sign(self,**changes):
         data=dict(version=self.version,asset_name=u.asset_name(self.version),sha256=u.digest(self.blob),
-                  size=len(self.blob),min_supported_version="3.1.0",published_at="2026-12-22T00:00:00Z")
+                  size=len(self.blob),min_supported_version="3.2.0",published_at="2026-12-22T00:00:00Z")
         data.update(changes)
         data["signature"]=base64.b64encode(self.private.sign(u.canonical(data))).decode()
         return data
@@ -111,7 +111,7 @@ class Updates(Sandbox):
                   self.sign(size=True),self.sign(asset_name="bad"),self.sign(extra=True)]:
             with self.assertRaises(ValueError):
                 u.verified_manifest(m,self.version,u.APP_VERSION)
-        for current in ("3.2.1","4.0.0"):
+        for current in (self.version,"4.0.0"):
             with self.assertRaises(ValueError):
                 u.verified_manifest(self.manifest,self.version,current)
 
@@ -263,7 +263,7 @@ class Updates(Sandbox):
         self.stub(os,"getppid",return_value=789)
         self.owner=self.processes.return_value
         self.owner.bind.return_value=self.target/u.EXE
-        self.args=NS(expected_version=self.version,parent_pid=789,launch_id=self.nonce,from_version="3.2.0",
+        self.args=NS(expected_version=self.version,parent_pid=789,launch_id=self.nonce,from_version="3.3.0",
                      stage_dir=str(stage),target_dir=str(self.target))
         return stage
 
